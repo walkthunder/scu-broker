@@ -1,14 +1,18 @@
-<script setup>
-import { computed, ref, watch } from 'vue';
+<script setup lang="ts">
+import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { markets } from '../data/site';
-import { customerLogin } from '../links';
 import BrandLogo from './BrandLogo.vue';
 
 const route = useRoute();
 const openMenu = ref('');
 const mobileOpen = ref(false);
 const query = ref('');
+
+/*
+产品、公司、资源菜单和指数搜索先停用，模板里对应区块也停着。
+import { computed } from 'vue';
+import { markets } from '../data/site';
+import { customerLogin } from '../links';
 
 const menus = [
   {
@@ -53,12 +57,19 @@ const hits = computed(() => {
     .slice(0, 6);
 });
 
-function active(path) {
+function active(path: string) {
   return route.path === path || route.path.startsWith(`${path}/`);
 }
 
-function toggle(id) {
+function toggle(id: string) {
   openMenu.value = openMenu.value === id ? '' : id;
+}
+*/
+
+function sectionOn(hash: string) {
+  if (route.path !== '/') return false;
+  if (hash === '#indices') return route.hash === '' || route.hash === '#indices';
+  return route.hash === hash;
 }
 
 function closeAll() {
@@ -75,6 +86,8 @@ watch(
 
 <template>
   <div class="sticky top-0 z-40">
+    <!--
+    顶栏说明先隐藏。
     <div class="border-b border-line bg-panel text-xs text-mute">
       <div class="shell flex h-9 items-center justify-between gap-4">
         <p class="truncate">指数与参考价不构成要约。正式结算以双人复核后的价格公告为准。</p>
@@ -83,10 +96,49 @@ watch(
         </RouterLink>
       </div>
     </div>
+    -->
     <header class="border-b border-line bg-panel/95 backdrop-blur">
-      <div class="shell flex h-16 items-center gap-6">
-        <BrandLogo />
+      <div class="shell flex h-16 items-stretch gap-6">
+        <div class="flex items-center">
+          <BrandLogo />
+        </div>
 
+        <nav class="hidden items-stretch gap-1 md:flex" aria-label="主导航">
+          <RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/', hash: '#indices' }">
+            <a
+              :href="href"
+              class="inline-flex items-center px-3 text-sm"
+              :class="sectionOn('#indices') ? 'text-paper' : 'text-dim hover:text-paper'"
+              :aria-current="sectionOn('#indices') ? 'page' : undefined"
+              @click="navigate"
+            >
+              <span
+                class="relative after:absolute after:inset-x-0 after:top-full after:mt-1.5 after:h-0.5 after:content-['']"
+                :class="sectionOn('#indices') ? 'after:bg-flare' : 'after:bg-transparent'"
+              >
+                价格指数
+              </span>
+            </a>
+          </RouterLink>
+          <RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/', hash: '#auctions' }">
+            <a
+              :href="href"
+              class="inline-flex items-center px-3 text-sm"
+              :class="sectionOn('#auctions') ? 'text-paper' : 'text-dim hover:text-paper'"
+              :aria-current="sectionOn('#auctions') ? 'page' : undefined"
+              @click="navigate"
+            >
+              <span
+                class="relative after:absolute after:inset-x-0 after:top-full after:mt-1.5 after:h-0.5 after:content-['']"
+                :class="sectionOn('#auctions') ? 'after:bg-flare' : 'after:bg-transparent'"
+              >
+                拍卖标的
+              </span>
+            </a>
+          </RouterLink>
+        </nav>
+        <!--
+        产品、公司、资源、行情、定价先停用。
         <nav class="hidden items-center gap-1 lg:flex" aria-label="主导航">
           <div v-for="menu in menus" :key="menu.id" class="relative" @mouseleave="openMenu = ''">
             <button
@@ -132,8 +184,11 @@ watch(
             定价
           </RouterLink>
         </nav>
+        -->
 
-        <div class="ml-auto flex items-center gap-2">
+        <div class="ml-auto flex items-center gap-2 self-center">
+          <!--
+          指数搜索先停用。
           <div class="relative hidden md:block">
             <label class="sr-only" for="site-search">搜索指数</label>
             <input
@@ -160,13 +215,17 @@ watch(
               <p v-if="!hits.length" class="px-3 py-3 text-sm text-mute">没有匹配的指数代码</p>
             </div>
           </div>
+          -->
+          <!--
+          登录和注册先隐藏。
           <a :href="customerLogin" class="hidden h-9 items-center px-3 text-sm text-paper hover:text-gold sm:inline-flex">
             登录
           </a>
           <RouterLink to="/start" class="btn-gold hidden h-9 sm:inline-flex">注册</RouterLink>
+          -->
           <button
             type="button"
-            class="grid h-9 w-9 place-items-center rounded-lg border border-line lg:hidden"
+            class="grid h-9 w-9 place-items-center rounded-lg border border-line md:hidden"
             :aria-expanded="mobileOpen"
             aria-label="打开菜单"
             @click="mobileOpen = !mobileOpen"
@@ -177,6 +236,25 @@ watch(
           </button>
         </div>
       </div>
+      <div v-if="mobileOpen" class="border-t border-line bg-panel md:hidden">
+        <div class="shell space-y-3 py-4">
+          <RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/', hash: '#indices' }">
+            <a :href="href" class="block text-sm text-paper" @click="navigate">价格指数</a>
+          </RouterLink>
+          <RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/', hash: '#auctions' }">
+            <a :href="href" class="block text-sm text-paper" @click="navigate">拍卖标的</a>
+          </RouterLink>
+          <!--
+          登录和注册先隐藏。
+          <div class="flex gap-2 pt-2">
+            <a :href="customerLogin" class="btn-line flex-1">登录</a>
+            <RouterLink to="/start" class="btn-gold flex-1">注册</RouterLink>
+          </div>
+          -->
+        </div>
+      </div>
+      <!--
+      移动端里的搜索、产品、公司和行情入口先停用。
       <div v-if="mobileOpen" class="border-t border-line bg-panel lg:hidden">
         <div class="shell space-y-4 py-4">
           <label class="sr-only" for="mobile-search">搜索指数</label>
@@ -205,6 +283,7 @@ watch(
           </div>
         </div>
       </div>
+      -->
     </header>
   </div>
 </template>

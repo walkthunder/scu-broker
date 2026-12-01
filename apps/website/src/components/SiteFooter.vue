@@ -1,6 +1,8 @@
-<script setup>
+<script setup lang="ts">
 import BrandLogo from './BrandLogo.vue';
 
+/*
+产品、指数目录、公司和资源链接先停用，模板里对应区块也停着。
 const columns = [
   {
     title: '产品',
@@ -42,17 +44,25 @@ const columns = [
     ],
   },
 ];
+*/
 </script>
 
 <template>
   <footer class="border-t border-line bg-ink">
-    <div class="shell grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-6">
-      <div class="lg:col-span-2">
+    <div class="shell py-14">
+      <div>
         <BrandLogo label="硅元引擎首页" />
-        <p class="mt-4 max-w-xs text-sm leading-6 text-mute">
-          算力市场的价格发现与价格风险管理。价格指数、远期曲线和经纪成交协作放在一起。
-        </p>
+        <div class="mt-4 flex gap-4 text-sm">
+          <RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/', hash: '#indices' }">
+            <a :href="href" class="text-mute hover:text-gold" @click="navigate">价格指数</a>
+          </RouterLink>
+          <RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/', hash: '#auctions' }">
+            <a :href="href" class="text-mute hover:text-gold" @click="navigate">拍卖标的</a>
+          </RouterLink>
+        </div>
       </div>
+      <!--
+      产品、指数目录、公司和资源链接先停用。
       <div v-for="column in columns" :key="column.title">
         <h2 class="text-sm font-medium text-paper">{{ column.title }}</h2>
         <ul class="mt-4 space-y-2.5">
@@ -61,11 +71,12 @@ const columns = [
           </li>
         </ul>
       </div>
+      -->
     </div>
     <div class="border-t border-line">
-      <div class="shell flex flex-col gap-2 py-5 text-xs text-mute sm:flex-row sm:items-center sm:justify-between">
+      <div class="shell flex flex-wrap items-center justify-center gap-x-6 gap-y-1 py-5 text-xs text-mute">
         <p>© {{ new Date().getFullYear() }} 硅元引擎</p>
-        <p>指数与参考价不构成要约。</p>
+        <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" class="hover:text-gold">沪ICP备2026062141号</a>
       </div>
     </div>
   </footer>
