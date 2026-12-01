@@ -74,8 +74,9 @@ const columns = [
       -->
     </div>
     <div class="border-t border-line">
-      <div class="shell py-5 text-xs text-mute">
+      <div class="shell flex flex-wrap items-center justify-center gap-x-6 gap-y-1 py-5 text-xs text-mute">
         <p>© {{ new Date().getFullYear() }} 硅元引擎</p>
+        <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" class="hover:text-gold">沪ICP备2026062141号</a>
       </div>
     </div>
   </footer>

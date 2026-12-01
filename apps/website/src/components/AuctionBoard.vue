@@ -50,7 +50,7 @@ function openRow(row: Auction) {
         :key="item.id"
         type="button"
         role="tab"
-        class="shrink-0 border-b-2 px-3 py-2.5 text-sm"
+        class="shrink-0 border-b-2 px-3 py-2.5 text-base"
         :class="tab === item.id ? 'border-gold text-paper' : 'border-transparent text-mute hover:text-paper'"
         :aria-selected="tab === item.id"
         @click="choose(item.id)"
@@ -60,8 +60,8 @@ function openRow(row: Auction) {
     </div>
 
     <div class="mt-2 overflow-x-auto">
-      <table class="w-full min-w-[920px] text-left text-sm">
-        <thead class="text-xs text-mute">
+      <table class="w-full min-w-[920px] text-left text-base">
+        <thead class="text-sm text-dim">
           <tr class="border-b border-line">
             <th scope="col" class="px-3 py-3 font-medium">挂牌机构</th>
             <th scope="col" class="px-3 py-3 font-medium">标的</th>
@@ -77,21 +77,21 @@ function openRow(row: Auction) {
           <tr v-for="row in rows" :key="row.id" class="border-b border-line/80 align-top last:border-0">
             <td class="px-3 py-4">
               <span class="block text-paper">{{ row.org }}</span>
-              <span class="mt-1 block text-xs text-mute">{{ row.channel }}</span>
+              <span class="mt-1 block text-sm text-mute">{{ row.channel }}</span>
             </td>
             <td class="px-3 py-4">
               <span class="block max-w-xs text-paper">{{ row.title }}</span>
-              <span class="mt-1 block max-w-xs text-xs leading-5 text-mute">{{ row.detail }}</span>
+              <span class="mt-1 block max-w-xs text-sm leading-6 text-mute">{{ row.detail }}</span>
             </td>
             <td class="px-3 py-4 text-dim">{{ row.qty }}</td>
             <td class="px-3 py-4">
               <span class="block text-paper">{{ row.window }}</span>
-              <span class="mt-1 block text-xs text-mute">{{ row.windowNote }}</span>
+              <span class="mt-1 block text-sm text-mute">{{ row.windowNote }}</span>
             </td>
             <td class="px-3 py-4 text-dim">{{ row.method }}</td>
             <td class="px-3 py-4">
               <span class="block text-paper">{{ row.price }}</span>
-              <span class="mt-1 block text-xs text-mute">{{ row.priceNote }}</span>
+              <span class="mt-1 block text-sm text-mute">{{ row.priceNote }}</span>
             </td>
             <td class="px-3 py-4">
               <span class="inline-flex items-center gap-1.5" :class="statusView[row.status].text">
@@ -100,7 +100,7 @@ function openRow(row: Auction) {
               </span>
             </td>
             <td class="px-3 py-4">
-              <button type="button" class="text-sm text-gold hover:underline" @click="openRow(row)">
+              <button type="button" class="text-base text-gold hover:underline" @click="openRow(row)">
                 {{ row.action }}
               </button>
             </td>

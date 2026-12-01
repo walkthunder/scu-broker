@@ -53,20 +53,20 @@ function goStart() {
               <span class="h-7 w-1 shrink-0 rounded-sm bg-flare" aria-hidden="true" />
               价格指数
             </h1>
-            <p class="mt-2 text-sm text-mute">更新日期 {{ asOf }} · 代码 H200 / PTG / ASC</p>
+            <p class="mt-3 text-sm text-dim">更新日期 {{ asOf }} · 代码 H200 / PTG / ASC</p>
           </div>
         </div>
         <div class="mt-6 grid gap-4 lg:grid-cols-3">
           <article v-for="item in cards" :key="item.id" class="rounded-xl border border-line bg-card p-5">
-            <p class="text-sm text-dim">{{ item.title }}</p>
-            <p class="mt-1 text-xs text-mute">{{ item.kind }}</p>
+            <p class="text-base font-medium text-paper">{{ item.title }}</p>
+            <p class="mt-1 text-sm text-dim">{{ item.kind }}</p>
             <p class="mt-4 text-4xl font-semibold tracking-tight tabular-nums">
               {{ item.price }}
-              <span class="ml-1 text-sm font-normal text-mute">{{ item.unit }}</span>
+              <span class="ml-1 text-base font-normal text-mute">{{ item.unit }}</span>
             </p>
-            <p class="mt-3 text-xs text-mute">
+            <p class="mt-3 text-sm text-dim">
               较上期
-              <span :class="item.rate >= 0 ? 'text-rise' : 'text-fall'">{{ item.changeText }}</span>
+              <span class="font-bold" :class="item.rate >= 0 ? 'text-rise' : 'text-fall'">{{ item.changeText }}</span>
               · 本期样本成交 {{ item.samples }} 笔
             </p>
           </article>
@@ -74,8 +74,8 @@ function goStart() {
 
         <div class="mt-4 rounded-xl border border-line bg-card p-4 sm:p-5">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-sm font-medium text-paper">近 12 期走势</h2>
-            <ul class="flex flex-wrap gap-4 text-xs text-dim">
+            <h2 class="text-base font-medium text-paper">近 12 期走势</h2>
+            <ul class="flex flex-wrap gap-4 text-sm text-dim">
               <li v-for="item in gpuSeries" :key="item.id" class="inline-flex items-center gap-1.5">
                 <span class="h-2 w-2 rounded-full" :style="{ background: item.color }" />
                 {{ item.name }}

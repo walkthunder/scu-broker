@@ -198,9 +198,9 @@ function markerEdge(index: number, count: number): 'start' | 'end' | 'mid' {
 }
 
 function markerClass(edge: 'start' | 'end' | 'mid') {
-  if (edge === 'end') return 'pointer-events-none absolute -translate-x-full -translate-y-full text-[11px] font-medium tabular-nums';
-  if (edge === 'start') return 'pointer-events-none absolute -translate-y-full text-[11px] font-medium tabular-nums';
-  return 'pointer-events-none absolute -translate-x-1/2 -translate-y-full text-[11px] font-medium tabular-nums';
+  if (edge === 'end') return 'pointer-events-none absolute -translate-x-full -translate-y-full text-xs font-medium tabular-nums';
+  if (edge === 'start') return 'pointer-events-none absolute -translate-y-full text-xs font-medium tabular-nums';
+  return 'pointer-events-none absolute -translate-x-1/2 -translate-y-full text-xs font-medium tabular-nums';
 }
 
 const summary = computed(() => {
@@ -269,7 +269,7 @@ function tickShift(_index: number) {
           <span
             v-for="tick in yTicks"
             :key="tick.label"
-            class="absolute right-1 -translate-y-1/2 text-[11px] text-mute"
+            class="absolute right-1 -translate-y-1/2 text-xs text-dim"
             :style="{ top: `${(tick.y / plotH) * 100}%` }"
           >
             {{ tick.label }}
@@ -397,7 +397,7 @@ function tickShift(_index: number) {
         <span
           v-for="tick in xTicks"
           :key="tick.label"
-          class="absolute w-max whitespace-nowrap text-[11px] text-mute"
+          class="absolute w-max whitespace-nowrap text-xs text-dim"
           :style="{ left: `${(tick.x / plotW) * 100}%`, transform: `translateX(${tickShift(tick.index)})` }"
         >
           {{ tick.label }}

@@ -107,23 +107,33 @@ watch(
           <RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/', hash: '#indices' }">
             <a
               :href="href"
-              class="-mb-px inline-flex items-center border-b-2 px-3 text-sm"
-              :class="sectionOn('#indices') ? 'border-flare text-paper' : 'border-transparent text-dim hover:text-paper'"
+              class="inline-flex items-center px-3 text-sm"
+              :class="sectionOn('#indices') ? 'text-paper' : 'text-dim hover:text-paper'"
               :aria-current="sectionOn('#indices') ? 'page' : undefined"
               @click="navigate"
             >
-              价格指数
+              <span
+                class="relative after:absolute after:inset-x-0 after:top-full after:mt-1.5 after:h-0.5 after:content-['']"
+                :class="sectionOn('#indices') ? 'after:bg-flare' : 'after:bg-transparent'"
+              >
+                价格指数
+              </span>
             </a>
           </RouterLink>
           <RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/', hash: '#auctions' }">
             <a
               :href="href"
-              class="-mb-px inline-flex items-center border-b-2 px-3 text-sm"
-              :class="sectionOn('#auctions') ? 'border-flare text-paper' : 'border-transparent text-dim hover:text-paper'"
+              class="inline-flex items-center px-3 text-sm"
+              :class="sectionOn('#auctions') ? 'text-paper' : 'text-dim hover:text-paper'"
               :aria-current="sectionOn('#auctions') ? 'page' : undefined"
               @click="navigate"
             >
-              拍卖标的
+              <span
+                class="relative after:absolute after:inset-x-0 after:top-full after:mt-1.5 after:h-0.5 after:content-['']"
+                :class="sectionOn('#auctions') ? 'after:bg-flare' : 'after:bg-transparent'"
+              >
+                拍卖标的
+              </span>
             </a>
           </RouterLink>
         </nav>
