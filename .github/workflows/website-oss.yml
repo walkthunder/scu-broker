@@ -31,7 +31,7 @@ jobs:
       OSS_BUCKET: scu-broker-web
       OSS_REGION: cn-shanghai
       OSS_WEBSITE_PREFIX: scu/website
-      VITE_BASE: /website/
+      VITE_BASE: /
     steps:
       - name: 取出代码
         uses: actions/checkout@v4
