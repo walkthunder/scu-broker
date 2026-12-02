@@ -1,0 +1,268 @@
+# comprix.guiyuanengine.com 生产部署：push 到 main 时按路径变化分发
+#   apps/api/**          -> 同步 API 到 ECS（CDN 源站）并用 PM2 重启
+#   apps/web-customer/** -> 构建（VITE_BASE=/，VITE_API_BASE=/api），同步到 OSS comprix/
+#   apps/web-admin/**    -> 构建（VITE_BASE=/admin/），同步到 OSS comprix/admin/
+#   apps/web-partner/**  -> 构建（VITE_BASE=/partner/），同步到 OSS comprix/partner/
+# 本 workflow 自身变更时四个任务全部执行；workflow_dispatch 手动触发同样全量执行。
+#
+# Secrets:
+#   OSS_ACCESS_KEY_ID  OSS_ACCESS_KEY_SECRET
+#   ECS_HOST（comprix 源站 106.15.173.116）  ECS_USER  ECS_SSH_PRIVATE_KEY
+#   DB_HOST  DB_PORT  DB_NAME  DB_USER  DB_PASSWORD
+
+name: CompriX 部署（comprix.guiyuanengine.com）
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/api/**'
+      - 'apps/web-customer/**'
+      - 'apps/web-admin/**'
+      - 'apps/web-partner/**'
+      - '.github/workflows/comprix-deploy.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: comprix-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      customer: ${{ steps.filter.outputs.customer }}
+      admin: ${{ steps.filter.outputs.admin }}
+      partner: ${{ steps.filter.outputs.partner }}
+    steps:
+      - name: 取出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 按变更路径决定执行哪些部署
+        id: filter
+        run: |
+          set -euo pipefail
+          before="${{ github.event.before }}"
+          all() {
+            for k in api customer admin partner; do echo "$k=true" >> "$GITHUB_OUTPUT"; done
+          }
+          # 手动触发或拿不到基线提交时全量执行
+          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ]; then
+            echo "无基线提交，全量执行"
+            all
+            exit 0
+          fi
+          git diff --name-only "$before" "${{ github.sha }}" | tee /tmp/changed.txt
+          # workflow 自身变更视为全量
+          if grep -q '^\.github/workflows/comprix-deploy\.yml$' /tmp/changed.txt; then
+            all
+            exit 0
+          fi
+          mark() {
+            if grep -q "^$1/" /tmp/changed.txt; then echo "$2=true" >> "$GITHUB_OUTPUT"; else echo "$2=false" >> "$GITHUB_OUTPUT"; fi
+          }
+          mark apps/api api
+          mark apps/web-customer customer
+          mark apps/web-admin admin
+          mark apps/web-partner partner
+
+  api:
+    needs: detect
+    if: needs.detect.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    env:
+      ECS_HOST: ${{ secrets.ECS_HOST }}
+      ECS_USER: ${{ secrets.ECS_USER }}
+      ECS_SSH_PRIVATE_KEY: ${{ secrets.ECS_SSH_PRIVATE_KEY }}
+      DB_HOST: ${{ secrets.DB_HOST }}
+      DB_PORT: ${{ secrets.DB_PORT }}
+      DB_NAME: ${{ secrets.DB_NAME }}
+      DB_USER: ${{ secrets.DB_USER }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+    steps:
+      - name: 取出代码
+        uses: actions/checkout@v4
+
+      - name: 同步代码并用 PM2 启动
+        run: |
+          set -euo pipefail
+          for name in ECS_HOST ECS_USER ECS_SSH_PRIVATE_KEY DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "请在 GitHub Actions Secrets 中配置 ${name}。" >&2
+              exit 1
+            fi
+          done
+
+          umask 077
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$ECS_SSH_PRIVATE_KEY" > ~/.ssh/ecs_key
+          chmod 600 ~/.ssh/ecs_key
+          if ! ssh-keyscan -H -T 10 "$ECS_HOST" >> ~/.ssh/known_hosts; then
+            echo "无法连上 ECS 的 22 端口。ECS_HOST 请填公网 IP（comprix 源站 106.15.173.116），并放行 TCP 22。" >&2
+            exit 1
+          fi
+
+          SSH=(ssh -i "$HOME/.ssh/ecs_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes)
+          target="${ECS_USER}@${ECS_HOST}"
+          app=/opt/scu-broker/apps/api
+
+          "${SSH[@]}" "$target" "mkdir -p $app /opt/scu-broker/uploads"
+          tar -C apps/api -czf - --exclude node_modules --exclude .env . \
+            | "${SSH[@]}" "$target" "tar -C $app -xzf -"
+
+          payload="$(mktemp)"
+          trap 'rm -f "$payload"' EXIT
+          PAYLOAD="$payload" python3 - << 'PY'
+          import json, os
+          keys = ["DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"]
+          data = {key: os.environ[key] for key in keys}
+          if any("\n" in value or "\r" in value or value == "" for value in data.values()):
+              raise SystemExit("数据库配置不能为空，也不能包含换行")
+          with open(os.environ["PAYLOAD"], "w", encoding="utf-8") as fh:
+              json.dump(data, fh)
+          PY
+          "${SSH[@]}" "$target" "umask 077; cat > /tmp/scu-api-db.json" < "$payload"
+
+          "${SSH[@]}" "$target" "bash -s" << 'REMOTE'
+          set -euo pipefail
+          app=/opt/scu-broker/apps/api
+          if ! command -v node >/dev/null || ! command -v pm2 >/dev/null; then
+            echo "ECS 上需要先装好 node 和 pm2，并且非登录 shell 能直接执行这两个命令。" >&2
+            exit 1
+          fi
+
+          if [ ! -f "$app/.env" ]; then
+            echo "请先在 $app/.env 写好 PORT、JWT_SECRET、UPLOAD_DIR（PUBLIC_PATH_PREFIX 留空）。" >&2
+            exit 1
+          fi
+          node << 'JS'
+          const fs = require('fs');
+          const file = '/opt/scu-broker/apps/api/.env';
+          const updates = JSON.parse(fs.readFileSync('/tmp/scu-api-db.json', 'utf8'));
+          fs.rmSync('/tmp/scu-api-db.json', { force: true });
+          let text = fs.readFileSync(file, 'utf8');
+          for (const [key, value] of Object.entries(updates)) {
+            const line = `${key}=${value}`;
+            const pattern = new RegExp(`^${key}=.*$`, 'm');
+            text = pattern.test(text) ? text.replace(pattern, () => line) : `${text.replace(/\n?$/, '\n')}${line}\n`;
+          }
+          if (!/^PORT=/m.test(text)) text += 'PORT=3010\n';
+          fs.writeFileSync(file, text.endsWith('\n') ? text : `${text}\n`, { mode: 0o600 });
+          JS
+
+          cd "$app"
+          npm ci --omit=dev --no-fund --no-audit
+          systemctl disable --now scu-api >/dev/null 2>&1 || true
+          pm2 startOrRestart ecosystem.config.cjs --update-env
+          pm2 save
+
+          port=$(sed -n 's/^PORT=//p' "$app/.env" | tail -1)
+          for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            curl -fsS "http://127.0.0.1:${port}/api/health" && exit 0
+            sleep 1
+          done
+          pm2 logs scu-api --nostream --lines 40 || true
+          exit 1
+          REMOTE
+
+  static:
+    needs: detect
+    if: >-
+      needs.detect.outputs.customer == 'true'
+      || needs.detect.outputs.admin == 'true'
+      || needs.detect.outputs.partner == 'true'
+    runs-on: ubuntu-latest
+    env:
+      OSS_BUCKET: scu-broker-web
+      OSS_REGION: cn-shanghai
+      OSS_COMPRIX_PREFIX: comprix
+      VITE_API_BASE: /api
+      OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+      OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+    steps:
+      - name: 取出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            apps/web-customer/package-lock.json
+            apps/web-admin/package-lock.json
+            apps/web-partner/package-lock.json
+
+      - name: 安装 ossutil 2
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/ossutil.zip https://gosspublic.alicdn.com/ossutil/v2/2.4.1/ossutil-2.4.1-linux-amd64.zip
+          echo "57ee4c56796a40144acd6b0b96b53b4ba75e5cec09c01d8d0313c09a5524022f  /tmp/ossutil.zip" | sha256sum -c -
+          unzip -q /tmp/ossutil.zip -d /tmp/ossutil
+          sudo mv /tmp/ossutil/ossutil-2.4.1-linux-amd64/ossutil /usr/local/bin/ossutil
+          sudo chmod 755 /usr/local/bin/ossutil
+          ossutil version
+
+      - name: 检查 OSS 密钥
+        run: |
+          set -euo pipefail
+          if [ -z "${OSS_ACCESS_KEY_ID}" ] || [ -z "${OSS_ACCESS_KEY_SECRET}" ]; then
+            echo "请在 GitHub Actions Secrets 中配置 OSS_ACCESS_KEY_ID 和 OSS_ACCESS_KEY_SECRET。" >&2
+            exit 1
+          fi
+
+      - name: 构建客户前台并同步 OSS（保留 comprix/admin、comprix/partner）
+        if: needs.detect.outputs.customer == 'true'
+        working-directory: apps/web-customer
+        env:
+          VITE_BASE: /
+        run: |
+          set -euo pipefail
+          echo "VITE_BASE=${VITE_BASE} VITE_API_BASE=${VITE_API_BASE}"
+          npm ci
+          npm run build
+          test -f dist/index.html
+          dest="oss://${OSS_BUCKET}/${OSS_COMPRIX_PREFIX}/"
+          echo "同步到 ${dest}"
+          ossutil sync dist/ "$dest" --delete -f --exclude "admin/**" --exclude "partner/**"
+          ossutil ls "${dest}index.html" | grep -F "${dest}index.html"
+
+      - name: 构建管理后台并同步 OSS
+        if: needs.detect.outputs.admin == 'true'
+        working-directory: apps/web-admin
+        env:
+          VITE_BASE: /admin/
+        run: |
+          set -euo pipefail
+          echo "VITE_BASE=${VITE_BASE} VITE_API_BASE=${VITE_API_BASE}"
+          npm ci
+          npm run build
+          test -f dist/index.html
+          dest="oss://${OSS_BUCKET}/${OSS_COMPRIX_PREFIX}/admin/"
+          echo "同步到 ${dest}"
+          ossutil sync dist/ "$dest" --delete -f
+          ossutil ls "${dest}index.html" | grep -F "${dest}index.html"
+
+      - name: 构建伙伴门户并同步 OSS
+        if: needs.detect.outputs.partner == 'true'
+        working-directory: apps/web-partner
+        env:
+          VITE_BASE: /partner/
+        run: |
+          set -euo pipefail
+          echo "VITE_BASE=${VITE_BASE} VITE_API_BASE=${VITE_API_BASE}"
+          npm ci
+          npm run build
+          test -f dist/index.html
+          dest="oss://${OSS_BUCKET}/${OSS_COMPRIX_PREFIX}/partner/"
+          echo "同步到 ${dest}"
+          ossutil sync dist/ "$dest" --delete -f
+          ossutil ls "${dest}index.html" | grep -F "${dest}index.html"

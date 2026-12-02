@@ -10,6 +10,7 @@
     "seed": "npm run db:seed --prefix apps/api",
     "seed:demo": "npm run db:seed:demo --prefix apps/api",
     "test": "npm run test:functional --prefix apps/api",
-    "build": "npm run build --prefix apps/web-customer && npm run build --prefix apps/web-admin && npm run build --prefix apps/web-partner && npm run build --prefix apps/website"
+    "build": "npm run build --prefix apps/web-customer && npm run build --prefix apps/web-admin && npm run build --prefix apps/web-partner && npm run build --prefix apps/website",
+    "build:comprix": "VITE_BASE=/ VITE_API_BASE=/api npm run build --prefix apps/web-customer && VITE_BASE=/admin/ VITE_API_BASE=/api npm run build --prefix apps/web-admin && VITE_BASE=/partner/ VITE_API_BASE=/api npm run build --prefix apps/web-partner"
   }
 }
