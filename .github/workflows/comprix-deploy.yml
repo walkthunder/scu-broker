@@ -3,6 +3,7 @@
 #   apps/web-customer/** -> 构建（VITE_BASE=/，VITE_API_BASE=/api），同步到 OSS scu/customer/
 #   apps/web-admin/**    -> 构建（VITE_BASE=/admin/），同步到 OSS scu/admin/
 #   apps/web-partner/**  -> 构建（VITE_BASE=/partner/），同步到 OSS scu/partner/
+#   deploy/nginx-comprix.conf -> 同步到 ECS /etc/nginx/conf.d/ 并重载 nginx（CDN 源站入口）
 # 本 workflow 自身变更时四个任务全部执行；workflow_dispatch 手动触发同样全量执行。
 #
 # Secrets:
@@ -39,6 +40,7 @@ jobs:
       customer: ${{ steps.filter.outputs.customer }}
       admin: ${{ steps.filter.outputs.admin }}
       partner: ${{ steps.filter.outputs.partner }}
+      nginx: ${{ steps.filter.outputs.nginx }}
     steps:
       - name: 取出代码
         uses: actions/checkout@v4
@@ -51,7 +53,7 @@ jobs:
           set -euo pipefail
           before="${{ github.event.before }}"
           all() {
-            for k in api customer admin partner; do echo "$k=true" >> "$GITHUB_OUTPUT"; done
+            for k in api customer admin partner nginx; do echo "$k=true" >> "$GITHUB_OUTPUT"; done
           }
           # 手动触发或拿不到基线提交时全量执行
           if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ]; then
@@ -72,6 +74,11 @@ jobs:
           mark apps/web-customer customer
           mark apps/web-admin admin
           mark apps/web-partner partner
+          if grep -q '^deploy/nginx-comprix\.conf$' /tmp/changed.txt; then
+            echo "nginx=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "nginx=false" >> "$GITHUB_OUTPUT"
+          fi
 
   api:
     needs: detect
@@ -170,6 +177,76 @@ jobs:
             sleep 1
           done
           pm2 logs scu-api --nostream --lines 40 || true
+          exit 1
+          REMOTE
+
+  nginx:
+    needs: detect
+    if: needs.detect.outputs.nginx == 'true'
+    runs-on: ubuntu-latest
+    env:
+      ECS_HOST: ${{ secrets.ECS_HOST }}
+      ECS_USER: ${{ secrets.ECS_USER }}
+      ECS_SSH_PRIVATE_KEY: ${{ secrets.ECS_SSH_PRIVATE_KEY }}
+    steps:
+      - name: 取出代码
+        uses: actions/checkout@v4
+
+      - name: 下发 nginx-comprix.conf 并重载 nginx
+        run: |
+          set -euo pipefail
+          for name in ECS_HOST ECS_USER ECS_SSH_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "请在 GitHub Actions Secrets 中配置 ${name}。" >&2
+              exit 1
+            fi
+          done
+
+          umask 077
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$ECS_SSH_PRIVATE_KEY" > ~/.ssh/ecs_key
+          chmod 600 ~/.ssh/ecs_key
+          ssh-keyscan -H -T 10 "$ECS_HOST" >> ~/.ssh/known_hosts
+
+          SSH=(ssh -i "$HOME/.ssh/ecs_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes)
+          target="${ECS_USER}@${ECS_HOST}"
+
+          "${SSH[@]}" "$target" "cat > /etc/nginx/conf.d/comprix.conf.new" < deploy/nginx-comprix.conf
+
+          "${SSH[@]}" "$target" "bash -s" << 'REMOTE'
+          set -euo pipefail
+          # 首次安装 nginx（无包管理器匹配则报错退出，不瞎猜）
+          if ! command -v nginx >/dev/null; then
+            if command -v dnf >/dev/null; then dnf install -y nginx;
+            elif command -v yum >/dev/null; then yum install -y nginx;
+            elif command -v apt-get >/dev/null; then apt-get update && apt-get install -y nginx;
+            else echo "找不到可用包管理器，请手动安装 nginx" >&2; exit 1; fi
+          fi
+          # 80 端口被其它进程占用则拒绝继续（避免误伤同机业务）
+          if command -v ss >/dev/null && ss -ltn | grep -q ':80 '; then
+            if ! systemctl is-active --quiet nginx; then
+              echo "80 端口已被非 nginx 进程占用，请人工确认后再装" >&2
+              ss -ltnp | grep ':80 ' >&2 || true
+              exit 1
+            fi
+          fi
+          # 配置校验通过后才替换正式文件
+          conf=/etc/nginx/conf.d/comprix.conf
+          mv "$conf.new" "$conf"
+          nginx -t
+          if systemctl is-active --quiet nginx; then
+            nginx -s reload
+          else
+            systemctl enable --now nginx
+          fi
+          # 本机回源自检：带 Host 头打 /api/health，验证 server 块生效
+          for _ in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: comprix.guiyuanengine.com' http://127.0.0.1/api/health || true)
+            [ "$code" = "200" ] && { echo "origin self-check OK"; exit 0; }
+            sleep 1
+          done
+          echo "自检失败：Host=comprix.guiyuanengine.com /api/health 未返回 200（code=$code）" >&2
           exit 1
           REMOTE
 

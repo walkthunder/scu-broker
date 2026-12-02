@@ -13,7 +13,7 @@
 
 前端 API 路径：构建时注入 `VITE_API_BASE=/api`（默认值即 `/api`，**不要**沿用 `/scu` 环境的 `/scu/api`）；API 侧 `.env` 的 `PUBLIC_PATH_PREFIX` 留空。
 
-**持续部署**：push 到 `main` 由 `.github/workflows/comprix-deploy.yml` 按路径分发——`apps/api/**` 触发 API 同步 ECS（PM2），`apps/web-customer|web-admin|web-partner/**` 各自触发构建并 `ossutil sync` 到 `oss://scu-broker-web/scu/` 下对应目录（`customer/`、`admin/`、`partner/`）；workflow 自身变更或手动触发时全量执行。Secrets 沿用 `OSS_ACCESS_KEY_ID/SECRET`、`ECS_*`、`DB_*`。
+**持续部署**：push 到 `main` 由 `.github/workflows/comprix-deploy.yml` 按路径分发——`apps/api/**` 触发 API 同步 ECS（PM2），`apps/web-customer|web-admin|web-partner/**` 各自触发构建并 `ossutil sync` 到 `oss://scu-broker-web/scu/` 下对应目录（`customer/`、`admin/`、`partner/`），`deploy/nginx-comprix.conf` 变更触发同步到 ECS `/etc/nginx/conf.d/` 并重载 nginx（nginx 缺失时自动安装）；workflow 自身变更或手动触发时全量执行。Secrets 沿用 `OSS_ACCESS_KEY_ID/SECRET`、`ECS_*`、`DB_*`。
 
 手动构建与发布（开发机，仓库根目录）：
 
