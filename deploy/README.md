@@ -9,7 +9,7 @@
 | 伙伴门户 | https://comprix.guiyuanengine.com/partner/ |
 | API 健康检查 | https://comprix.guiyuanengine.com/api/health |
 
-链路：阿里云 CDN（HTTPS）→ ECS nginx（`deploy/nginx-comprix.conf`，:80）→ API `127.0.0.1:3010`；三端静态资源由 nginx 回源 OSS `scu-broker-web/comprix/`。
+链路：阿里云 CDN（HTTPS）→ ECS nginx（`deploy/nginx-comprix.conf`，:80）→ API `127.0.0.1:3010`；三端静态资源由 nginx 回源 OSS `scu-broker-web/scu/comprix/`（CI 的 RAM 账号仅授权 `scu/*` 前缀，故不用 `comprix/` 根前缀）。
 
 前端 API 路径：构建时注入 `VITE_API_BASE=/api`（默认值即 `/api`，**不要**沿用 `/scu` 环境的 `/scu/api`）；API 侧 `.env` 的 `PUBLIC_PATH_PREFIX` 留空。
 
@@ -20,9 +20,9 @@
 ```bash
 npm run build:comprix
 # 上传静态到 OSS（前缀 comprix/，三端目录对应 /、/admin/、/partner/）
-ossutil cp -rf apps/web-customer/dist/ oss://scu-broker-web/comprix/
-ossutil cp -rf apps/web-admin/dist/    oss://scu-broker-web/comprix/admin/
-ossutil cp -rf apps/web-partner/dist/  oss://scu-broker-web/comprix/partner/
+ossutil cp -rf apps/web-customer/dist/ oss://scu-broker-web/scu/comprix/
+ossutil cp -rf apps/web-admin/dist/    oss://scu-broker-web/scu/comprix/admin/
+ossutil cp -rf apps/web-partner/dist/  oss://scu-broker-web/scu/comprix/partner/
 # API 代码仍 rsync 到 ECS 后 systemctl restart scu-api
 ```
 
