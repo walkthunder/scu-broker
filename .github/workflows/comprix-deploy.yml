@@ -289,11 +289,24 @@ jobs:
           # 本机回源自检：带 Host 头打 /api/health，验证 server 块生效
           for _ in 1 2 3 4 5; do
             code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: comprix.guiyuanengine.com' http://127.0.0.1/api/health || true)
-            [ "$code" = "200" ] && { echo "origin self-check OK"; exit 0; }
+            [ "$code" = "200" ] && break
             sleep 1
           done
-          echo "自检失败：Host=comprix.guiyuanengine.com /api/health 未返回 200（code=$code）" >&2
-          exit 1
+          if [ "$code" != "200" ]; then
+            echo "自检失败：/api/health 返回 $code" >&2
+            exit 1
+          fi
+          echo "api self-check OK"
+          # 静态回源自检：/ 应命中 OSS scu/customer/index.html；失败时打印 OSS 连通性诊断
+          code2=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -H 'Host: comprix.guiyuanengine.com' http://127.0.0.1/ || true)
+          echo "static self-check: $code2"
+          if [ "$code2" != "200" ]; then
+            echo '== OSS internal endpoint probe ==' >&2
+            getent hosts scu-broker-web.oss-cn-shanghai-internal.aliyuncs.com >&2 || true
+            curl -sv -m 10 http://scu-broker-web.oss-cn-shanghai-internal.aliyuncs.com/scu/customer/index.html -o /dev/null 2>&1 | tail -20 >&2 || true
+            exit 1
+          fi
+          echo "origin self-check OK"
           REMOTE
 
   static:
