@@ -216,29 +216,75 @@ jobs:
 
           "${SSH[@]}" "$target" "bash -s" << 'REMOTE'
           set -euo pipefail
-          # 首次安装 nginx（无包管理器匹配则报错退出，不瞎猜）
-          if ! command -v nginx >/dev/null; then
-            if command -v dnf >/dev/null; then dnf install -y nginx;
-            elif command -v yum >/dev/null; then yum install -y nginx;
-            elif command -v apt-get >/dev/null; then apt-get update && apt-get install -y nginx;
-            else echo "找不到可用包管理器，请手动安装 nginx" >&2; exit 1; fi
-          fi
-          # 80 端口被其它进程占用则拒绝继续（避免误伤同机业务）
-          if command -v ss >/dev/null && ss -ltn | grep -q ':80 '; then
-            if ! systemctl is-active --quiet nginx; then
-              echo "80 端口已被非 nginx 进程占用，请人工确认后再装" >&2
-              ss -ltnp | grep ':80 ' >&2 || true
-              exit 1
+          echo '== os =='; head -3 /etc/os-release || true
+          echo '== nginx -V =='; nginx -V 2>&1 || true
+          echo '== port 80 =='; ss -ltnp 2>/dev/null | grep ':80 ' || echo 'port 80 free'
+
+          confpath=$(nginx -V 2>&1 | sed -n 's/.*--conf-path=\([^ ]*\).*/\1/p')
+          confpath=${confpath:-/etc/nginx/nginx.conf}
+          confdir=$(dirname "$confpath")
+          echo "conf-path: $confpath"
+
+          # 主配置缺失：先让包管理器补回，不行再写最小主配置
+          if [ ! -f "$confpath" ]; then
+            echo "主配置缺失，尝试包管理器修复"
+            if command -v apt-get >/dev/null; then
+              apt-get update -qq && apt-get install -y -qq -o Dpkg::Options::=--force-confmiss --reinstall nginx || true
+            elif command -v dnf >/dev/null; then
+              dnf reinstall -y nginx || dnf install -y nginx || true
+            elif command -v yum >/dev/null; then
+              yum reinstall -y nginx || yum install -y nginx || true
             fi
           fi
-          # 配置校验通过后才替换正式文件
-          conf=/etc/nginx/conf.d/comprix.conf
-          mv "$conf.new" "$conf"
-          nginx -t
-          if systemctl is-active --quiet nginx; then
+          if [ ! -f "$confpath" ]; then
+            echo "写入最小主配置 $confpath"
+            mkdir -p "$confdir/conf.d" /var/log/nginx
+            id nginx >/dev/null 2>&1 || useradd -r -s /sbin/nologin nginx || true
+            if [ ! -f "$confdir/mime.types" ]; then
+              cat > "$confdir/mime.types" << 'MIME'
+          types {
+            text/html html htm; text/css css; application/javascript js mjs;
+            application/json json; image/png png; image/jpeg jpg jpeg;
+            image/svg+xml svg; image/x-icon ico; image/webp webp;
+            font/woff woff; font/woff2 woff2; application/wasm wasm;
+          }
+          MIME
+            fi
+            cat > "$confpath" << MAIN
+          user nginx;
+          worker_processes auto;
+          pid /run/nginx.pid;
+          error_log /var/log/nginx/error.log;
+          events { worker_connections 1024; }
+          http {
+            include $confdir/mime.types;
+            default_type application/octet-stream;
+            sendfile on;
+            access_log /var/log/nginx/access.log;
+            include $confdir/conf.d/*.conf;
+          }
+          MAIN
+          fi
+
+          # 80 端口被非 nginx 进程占用则拒绝继续（避免误伤同机业务）
+          if ss -ltn | grep -q ':80 ' && ! pgrep -x nginx >/dev/null; then
+            echo "80 端口已被非 nginx 进程占用，请人工确认" >&2
+            ss -ltnp | grep ':80 ' >&2 || true
+            exit 1
+          fi
+
+          # 放置 comprix.conf 并整体校验；失败则回滚该文件，不影响运行中的 nginx
+          mkdir -p "$confdir/conf.d"
+          mv /etc/nginx/conf.d/comprix.conf.new "$confdir/conf.d/comprix.conf"
+          if ! nginx -t; then
+            rm -f "$confdir/conf.d/comprix.conf"
+            echo "nginx -t 未通过，已回滚 comprix.conf" >&2
+            exit 1
+          fi
+          if pgrep -x nginx >/dev/null; then
             nginx -s reload
           else
-            systemctl enable --now nginx
+            systemctl enable --now nginx 2>/dev/null || nginx
           fi
           # 本机回源自检：带 Host 头打 /api/health，验证 server 块生效
           for _ in 1 2 3 4 5; do
