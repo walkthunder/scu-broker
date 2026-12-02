@@ -1,0 +1,124 @@
+# dev-api-deploy 上 apps/api 有变更时：同步代码到 ECS，再用已安装的 PM2 启动。
+# Node.js 和 PM2 在 ECS 上安装一次，脚本里不再安装。
+# 数据库五项放在 GitHub Actions Secrets，发布时写入服务器 .env，不覆盖其余配置。
+#
+# Secrets:
+#   ECS_HOST  ECS_USER  ECS_SSH_PRIVATE_KEY
+#   DB_HOST  DB_PORT  DB_NAME  DB_USER  DB_PASSWORD
+
+name: API服务 同步到阿里云 ECS
+
+on:
+  push:
+    branches:
+      - dev-api-deploy
+    paths:
+      - 'apps/api/**'
+      - '.github/workflows/api-ecs.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: api-ecs-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      ECS_HOST: ${{ secrets.ECS_HOST }}
+      ECS_USER: ${{ secrets.ECS_USER }}
+      ECS_SSH_PRIVATE_KEY: ${{ secrets.ECS_SSH_PRIVATE_KEY }}
+      DB_HOST: ${{ secrets.DB_HOST }}
+      DB_PORT: ${{ secrets.DB_PORT }}
+      DB_NAME: ${{ secrets.DB_NAME }}
+      DB_USER: ${{ secrets.DB_USER }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+    steps:
+      - name: 取出代码
+        uses: actions/checkout@v4
+
+      - name: 同步代码并用 PM2 启动
+        run: |
+          set -euo pipefail
+          for name in ECS_HOST ECS_USER ECS_SSH_PRIVATE_KEY DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "请在 GitHub Actions Secrets 中配置 ${name}。" >&2
+              exit 1
+            fi
+          done
+
+          umask 077
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$ECS_SSH_PRIVATE_KEY" > ~/.ssh/ecs_key
+          chmod 600 ~/.ssh/ecs_key
+          if ! ssh-keyscan -H -T 10 "$ECS_HOST" >> ~/.ssh/known_hosts; then
+            echo "无法连上 ECS 的 22 端口。ECS_HOST 请填公网 IP，并放行 TCP 22。" >&2
+            exit 1
+          fi
+
+          SSH=(ssh -i "$HOME/.ssh/ecs_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes)
+          target="${ECS_USER}@${ECS_HOST}"
+          app=/opt/scu-broker/apps/api
+
+          "${SSH[@]}" "$target" "mkdir -p $app /opt/scu-broker/uploads"
+          tar -C apps/api -czf - --exclude node_modules --exclude .env . \
+            | "${SSH[@]}" "$target" "tar -C $app -xzf -"
+
+          payload="$(mktemp)"
+          trap 'rm -f "$payload"' EXIT
+          PAYLOAD="$payload" python3 - << 'PY'
+          import json, os
+          keys = ["DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"]
+          data = {key: os.environ[key] for key in keys}
+          if any("\n" in value or "\r" in value or value == "" for value in data.values()):
+              raise SystemExit("数据库配置不能为空，也不能包含换行")
+          with open(os.environ["PAYLOAD"], "w", encoding="utf-8") as fh:
+              json.dump(data, fh)
+          PY
+          "${SSH[@]}" "$target" "umask 077; cat > /tmp/scu-api-db.json" < "$payload"
+
+          "${SSH[@]}" "$target" "bash -s" << 'REMOTE'
+          set -euo pipefail
+          app=/opt/scu-broker/apps/api
+          if ! command -v node >/dev/null || ! command -v pm2 >/dev/null; then
+            echo "ECS 上需要先装好 node 和 pm2，并且非登录 shell 能直接执行这两个命令。" >&2
+            exit 1
+          fi
+
+          if [ ! -f "$app/.env" ]; then
+            echo "请先在 $app/.env 写好 PORT、JWT_SECRET、UPLOAD_DIR。" >&2
+            exit 1
+          fi
+          node << 'JS'
+          const fs = require('fs');
+          const file = '/opt/scu-broker/apps/api/.env';
+          const updates = JSON.parse(fs.readFileSync('/tmp/scu-api-db.json', 'utf8'));
+          fs.rmSync('/tmp/scu-api-db.json', { force: true });
+          let text = fs.readFileSync(file, 'utf8');
+          for (const [key, value] of Object.entries(updates)) {
+            const line = `${key}=${value}`;
+            const pattern = new RegExp(`^${key}=.*$`, 'm');
+            text = pattern.test(text) ? text.replace(pattern, () => line) : `${text.replace(/\n?$/, '\n')}${line}\n`;
+          }
+          if (!/^PORT=/m.test(text)) text += 'PORT=3010\n';
+          fs.writeFileSync(file, text.endsWith('\n') ? text : `${text}\n`, { mode: 0o600 });
+          JS
+
+          cd "$app"
+          npm ci --omit=dev --no-fund --no-audit
+          systemctl disable --now scu-api >/dev/null 2>&1 || true
+          pm2 startOrRestart ecosystem.config.cjs --update-env
+          pm2 save
+
+          port=$(sed -n 's/^PORT=//p' "$app/.env" | tail -1)
+          for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            curl -fsS "http://127.0.0.1:${port}/api/health" && exit 0
+            sleep 1
+          done
+          pm2 logs scu-api --nostream --lines 40 || true
+          exit 1
+          REMOTE

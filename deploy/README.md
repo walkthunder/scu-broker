@@ -1,6 +1,36 @@
-# CompriX 生产部署（路径前缀 `/scu`）
+# CompriX 生产部署
 
-## 线上地址（computx）
+## 环境二：comprix.guiyuanengine.com（子域名 + 路径分端，推荐）
+
+| 入口 | URL |
+|------|-----|
+| 客户前台 | https://comprix.guiyuanengine.com/ |
+| 管理后台 | https://comprix.guiyuanengine.com/admin/ |
+| 伙伴门户 | https://comprix.guiyuanengine.com/partner/ |
+| API 健康检查 | https://comprix.guiyuanengine.com/api/health |
+
+链路：阿里云 CDN（HTTPS）→ ECS nginx（`deploy/nginx-comprix.conf`，:80）→ API `127.0.0.1:3010`；三端静态资源由 nginx 回源 OSS `scu-broker-web/comprix/`。
+
+前端 API 路径：构建时注入 `VITE_API_BASE=/api`（默认值即 `/api`，**不要**沿用 `/scu` 环境的 `/scu/api`）；API 侧 `.env` 的 `PUBLIC_PATH_PREFIX` 留空。
+
+**持续部署**：push 到 `main` 由 `.github/workflows/comprix-deploy.yml` 按路径分发——`apps/api/**` 触发 API 同步 ECS（PM2），`apps/web-customer|web-admin|web-partner/**` 各自触发构建并 `ossutil sync` 到 `oss://scu-broker-web/comprix/` 对应子目录；workflow 自身变更或手动触发时全量执行。Secrets 沿用 `OSS_ACCESS_KEY_ID/SECRET`、`ECS_*`、`DB_*`。
+
+手动构建与发布（开发机，仓库根目录）：
+
+```bash
+npm run build:comprix
+# 上传静态到 OSS（前缀 comprix/，三端目录对应 /、/admin/、/partner/）
+ossutil cp -rf apps/web-customer/dist/ oss://scu-broker-web/comprix/
+ossutil cp -rf apps/web-admin/dist/    oss://scu-broker-web/comprix/admin/
+ossutil cp -rf apps/web-partner/dist/  oss://scu-broker-web/comprix/partner/
+# API 代码仍 rsync 到 ECS 后 systemctl restart scu-api
+```
+
+阿里云侧一次性配置：DNS 加 `comprix` 记录 → CDN 添加加速域名并上传 HTTPS 证书 → 回源到 ECS:80（回源 HOST 为域名本身）。详细步骤见本文件末尾「附录：阿里云 CDN 配置」。
+
+---
+
+## 环境一：computx（路径前缀 `/scu`）
 
 | 入口 | URL |
 |------|-----|
@@ -81,3 +111,13 @@ systemctl restart scu-api
 - 推荐起步：同机另有重服务时，为 CompriX 预留约 **+200MB RAM**（API+小缓冲池 MariaDB）。
 - 生产务必改 `.env` 中 `JWT_SECRET`、`ADMIN_PASSWORD`、DB 密码；关闭空 `SMTP` 时勿依赖 `DEV_OTP`。
 - 禁止对本机执行会波及 Dify 的 `docker system prune -a` / 停无关容器。
+
+## 附录：阿里云 CDN 配置（comprix.guiyuanengine.com）
+
+1. **DNS**：云解析 DNS → `guiyuanengine.com` → 添加记录：主机记录 `comprix`，类型 `CNAME`，记录值先填 ECS 公网 IP 的 A 记录占位（CDN 添加域名后会换成 CDN 分配的 CNAME）。
+2. **CDN 加速域名**：CDN 控制台 → 添加域名 `comprix.guiyuanengine.com`，业务类型「网页加速」，源站类型「IP」填 ECS 公网 IP，端口 80，加速区域按需。
+3. **回源 HOST**：域名管理 → 回源配置 → 回源 HOST 设为 `comprix.guiyuanengine.com`（与 ECS nginx 的 `server_name` 一致）。
+4. **HTTPS**：域名管理 → HTTPS 配置 → 上传/托管证书（可用免费证书或泛域名 `*.guiyuanengine.com`），开启强制跳转 HTTPS。
+5. **DNS 切回**：把第 1 步的 `comprix` 记录改为 CDN 分配的 CNAME 值。
+6. **缓存规则**：`/api/*`、`/uploads/*` 不缓存（CDN 缓存规则设为不缓存）；`/assets/*`、`/admin/assets/*`、`/partner/assets/*` 可长缓存。
+7. 验证：`curl -I https://comprix.guiyuanengine.com/api/health` 返回 200 且无 CDN 缓存命中。
