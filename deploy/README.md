@@ -9,20 +9,20 @@
 | 伙伴门户 | https://comprix.guiyuanengine.com/partner/ |
 | API 健康检查 | https://comprix.guiyuanengine.com/api/health |
 
-链路：阿里云 CDN（HTTPS）→ ECS nginx（`deploy/nginx-comprix.conf`，:80）→ API `127.0.0.1:3010`；三端静态资源由 nginx 回源 OSS `scu-broker-web/scu/comprix/`（CI 的 RAM 账号仅授权 `scu/*` 前缀，故不用 `comprix/` 根前缀）。
+链路：阿里云 CDN（HTTPS）→ ECS nginx（`deploy/nginx-comprix.conf`，:80）→ API `127.0.0.1:3010`；三端静态资源由 nginx 回源 OSS `scu-broker-web/scu/`（`customer/`、`admin/`、`partner/` 各自独立目录；CI 的 RAM 账号仅授权 `scu/*` 前缀）。
 
 前端 API 路径：构建时注入 `VITE_API_BASE=/api`（默认值即 `/api`，**不要**沿用 `/scu` 环境的 `/scu/api`）；API 侧 `.env` 的 `PUBLIC_PATH_PREFIX` 留空。
 
-**持续部署**：push 到 `main` 由 `.github/workflows/comprix-deploy.yml` 按路径分发——`apps/api/**` 触发 API 同步 ECS（PM2），`apps/web-customer|web-admin|web-partner/**` 各自触发构建并 `ossutil sync` 到 `oss://scu-broker-web/comprix/` 对应子目录；workflow 自身变更或手动触发时全量执行。Secrets 沿用 `OSS_ACCESS_KEY_ID/SECRET`、`ECS_*`、`DB_*`。
+**持续部署**：push 到 `main` 由 `.github/workflows/comprix-deploy.yml` 按路径分发——`apps/api/**` 触发 API 同步 ECS（PM2），`apps/web-customer|web-admin|web-partner/**` 各自触发构建并 `ossutil sync` 到 `oss://scu-broker-web/scu/` 下对应目录（`customer/`、`admin/`、`partner/`）；workflow 自身变更或手动触发时全量执行。Secrets 沿用 `OSS_ACCESS_KEY_ID/SECRET`、`ECS_*`、`DB_*`。
 
 手动构建与发布（开发机，仓库根目录）：
 
 ```bash
 npm run build:comprix
-# 上传静态到 OSS（前缀 comprix/，三端目录对应 /、/admin/、/partner/）
-ossutil cp -rf apps/web-customer/dist/ oss://scu-broker-web/scu/comprix/
-ossutil cp -rf apps/web-admin/dist/    oss://scu-broker-web/scu/comprix/admin/
-ossutil cp -rf apps/web-partner/dist/  oss://scu-broker-web/scu/comprix/partner/
+# 上传静态到 OSS（scu/ 前缀下三端独立目录，对应 /、/admin/、/partner/）
+ossutil cp -rf apps/web-customer/dist/ oss://scu-broker-web/scu/customer/
+ossutil cp -rf apps/web-admin/dist/    oss://scu-broker-web/scu/admin/
+ossutil cp -rf apps/web-partner/dist/  oss://scu-broker-web/scu/partner/
 # API 代码仍 rsync 到 ECS 后 systemctl restart scu-api
 ```
 

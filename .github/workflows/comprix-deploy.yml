@@ -1,8 +1,8 @@
 # comprix.guiyuanengine.com 生产部署：push 到 main 时按路径变化分发
 #   apps/api/**          -> 同步 API 到 ECS（CDN 源站）并用 PM2 重启
-#   apps/web-customer/** -> 构建（VITE_BASE=/，VITE_API_BASE=/api），同步到 OSS scu/comprix/
-#   apps/web-admin/**    -> 构建（VITE_BASE=/admin/），同步到 OSS scu/comprix/admin/
-#   apps/web-partner/**  -> 构建（VITE_BASE=/partner/），同步到 OSS scu/comprix/partner/
+#   apps/web-customer/** -> 构建（VITE_BASE=/，VITE_API_BASE=/api），同步到 OSS scu/customer/
+#   apps/web-admin/**    -> 构建（VITE_BASE=/admin/），同步到 OSS scu/admin/
+#   apps/web-partner/**  -> 构建（VITE_BASE=/partner/），同步到 OSS scu/partner/
 # 本 workflow 自身变更时四个任务全部执行；workflow_dispatch 手动触发同样全量执行。
 #
 # Secrets:
@@ -183,8 +183,8 @@ jobs:
     env:
       OSS_BUCKET: scu-broker-web
       OSS_REGION: cn-shanghai
-      # CI RAM 账号仅授权 scu/* 前缀，comprix 静态必须放 scu/comprix/ 下
-      OSS_COMPRIX_PREFIX: scu/comprix
+      # CI RAM 账号仅授权 scu/* 前缀，三端各用独立子目录（与 OSS 现有布局一致）
+      OSS_SCU_PREFIX: scu
       VITE_API_BASE: /api
       OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
       OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
@@ -220,7 +220,7 @@ jobs:
             exit 1
           fi
 
-      - name: 构建客户前台并同步 OSS（保留 comprix/admin、comprix/partner）
+      - name: 构建客户前台并同步 OSS
         if: needs.detect.outputs.customer == 'true'
         working-directory: apps/web-customer
         env:
@@ -231,9 +231,9 @@ jobs:
           npm ci
           npm run build
           test -f dist/index.html
-          dest="oss://${OSS_BUCKET}/${OSS_COMPRIX_PREFIX}/"
+          dest="oss://${OSS_BUCKET}/${OSS_SCU_PREFIX}/customer/"
           echo "同步到 ${dest}"
-          ossutil sync dist/ "$dest" --delete -f --exclude "admin/**" --exclude "partner/**"
+          ossutil sync dist/ "$dest" --delete -f
           ossutil ls "${dest}index.html" | grep -F "${dest}index.html"
 
       - name: 构建管理后台并同步 OSS
@@ -247,7 +247,7 @@ jobs:
           npm ci
           npm run build
           test -f dist/index.html
-          dest="oss://${OSS_BUCKET}/${OSS_COMPRIX_PREFIX}/admin/"
+          dest="oss://${OSS_BUCKET}/${OSS_SCU_PREFIX}/admin/"
           echo "同步到 ${dest}"
           ossutil sync dist/ "$dest" --delete -f
           ossutil ls "${dest}index.html" | grep -F "${dest}index.html"
@@ -263,7 +263,7 @@ jobs:
           npm ci
           npm run build
           test -f dist/index.html
-          dest="oss://${OSS_BUCKET}/${OSS_COMPRIX_PREFIX}/partner/"
+          dest="oss://${OSS_BUCKET}/${OSS_SCU_PREFIX}/partner/"
           echo "同步到 ${dest}"
           ossutil sync dist/ "$dest" --delete -f
           ossutil ls "${dest}index.html" | grep -F "${dest}index.html"
