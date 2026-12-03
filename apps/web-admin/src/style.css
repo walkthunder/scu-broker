@@ -417,10 +417,10 @@ a {
 }
 
 .el-radio-button__original-radio:checked + .el-radio-button__inner {
-  background: var(--cx-accent-soft) !important;
+  background: var(--cx-accent) !important;
   border-color: var(--cx-accent) !important;
-  color: var(--cx-accent) !important;
-  box-shadow: none !important;
+  color: #ffffff !important;
+  box-shadow: -1px 0 0 0 var(--cx-accent) !important;
 }
 
 .el-message-box {
