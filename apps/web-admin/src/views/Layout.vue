@@ -1,6 +1,16 @@
 <script setup>
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import {
+  ArrowDown,
+  Coin,
+  Document,
+  Odometer,
+  Shop,
+  SwitchButton,
+  TrendCharts,
+  UserFilled,
+} from '@element-plus/icons-vue';
 import { clearAuth, getUser } from '../api';
 
 const route = useRoute();
@@ -10,10 +20,12 @@ const user = computed(() => getUser());
 const menuGroups = [
   {
     title: '总览',
+    icon: Odometer,
     items: [{ path: '/', label: 'Dashboard' }],
   },
   {
     title: '行情与指数',
+    icon: TrendCharts,
     items: [
       { path: '/skus', label: 'SKU 管理' },
       { path: '/prices', label: '参考价管理' },
@@ -23,6 +35,7 @@ const menuGroups = [
   },
   {
     title: '远期与交割',
+    icon: Coin,
     items: [
       { path: '/forwards', label: '远期/预售台' },
       { path: '/rights', label: '认购/认沽' },
@@ -34,6 +47,7 @@ const menuGroups = [
   },
   {
     title: '现货运营',
+    icon: Shop,
     items: [
       { path: '/suppliers', label: '供应商管理' },
       { path: '/rfqs', label: '询价管理' },
@@ -44,12 +58,15 @@ const menuGroups = [
   },
   {
     title: '内容',
+    icon: Document,
     items: [
       { path: '/announcements', label: '通告管理' },
       { path: '/deal-feeds', label: '成交动态' },
     ],
   },
 ];
+
+const defaultOpeneds = menuGroups.map((g) => g.title);
 
 const roleLabel = computed(() => {
   const r = user.value?.role;
@@ -58,46 +75,68 @@ const roleLabel = computed(() => {
   return r || 'Staff';
 });
 
-function logout() {
-  clearAuth();
-  router.push('/login');
+function onUserCommand(cmd) {
+  if (cmd === 'logout') {
+    clearAuth();
+    router.push('/login');
+  }
 }
 </script>
 
 <template>
-  <el-container class="admin-shell">
-    <el-aside class="admin-aside" width="232px">
+  <el-container class="admin-shell" direction="vertical">
+    <el-header class="admin-header" height="56px">
       <div class="admin-brand">
-        <span class="admin-brand-mark" aria-hidden="true" />
-        <div>
-          <div class="admin-brand-name">CompriX</div>
-          <div class="admin-brand-sub">Broker Console</div>
-        </div>
+        <span class="admin-brand-name">硅元引擎</span>
       </div>
-      <el-menu
-        class="admin-menu"
-        :default-active="route.path"
-        background-color="transparent"
-        text-color="#94a3b8"
-        active-text-color="#f59e0b"
-        router
-      >
-        <el-menu-item-group v-for="g in menuGroups" :key="g.title" :title="g.title">
-          <el-menu-item v-for="m in g.items" :key="m.path" :index="m.path">
-            {{ m.label }}
-          </el-menu-item>
-        </el-menu-item-group>
-      </el-menu>
-    </el-aside>
-    <el-container>
-      <el-header class="admin-header" height="56px">
-        <div class="admin-header-title">算力交易操作系统 · 人谈机记</div>
+      <div class="admin-header-spacer" />
+      <el-dropdown class="admin-header-dropdown" trigger="click" @command="onUserCommand">
         <div class="admin-header-user">
-          <span>{{ user?.name || user?.phone || '运营' }}</span>
-          <span class="role-pill">{{ roleLabel }}</span>
-          <el-button link type="primary" @click="logout">退出</el-button>
+          <el-avatar
+            class="admin-header-avatar"
+            :size="32"
+            :src="user?.avatar || undefined"
+          >
+            <el-icon><UserFilled /></el-icon>
+          </el-avatar>
+          <el-icon class="admin-header-caret"><ArrowDown /></el-icon>
         </div>
-      </el-header>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <div class="admin-user-meta">
+              <div class="admin-user-name">{{ user?.name || user?.phone || '运营' }}</div>
+              <div class="admin-user-role">{{ roleLabel }}</div>
+            </div>
+            <el-dropdown-item divided command="logout">
+              <el-icon><SwitchButton /></el-icon>
+              退出登录
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+    </el-header>
+    <el-container class="admin-body">
+      <el-aside class="admin-aside" width="232px">
+        <el-menu
+          class="admin-menu"
+          :default-active="route.path"
+          :default-openeds="defaultOpeneds"
+          background-color="transparent"
+          text-color="#8a94a6"
+          active-text-color="#ffffff"
+          router
+        >
+          <el-sub-menu v-for="g in menuGroups" :key="g.title" :index="g.title">
+            <template #title>
+              <el-icon><component :is="g.icon" /></el-icon>
+              <span>{{ g.title }}</span>
+            </template>
+            <el-menu-item v-for="m in g.items" :key="m.path" :index="m.path">
+              {{ m.label }}
+            </el-menu-item>
+          </el-sub-menu>
+        </el-menu>
+      </el-aside>
       <el-main class="admin-main">
         <router-view />
       </el-main>
