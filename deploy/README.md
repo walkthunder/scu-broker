@@ -9,7 +9,9 @@
 | 伙伴门户 | https://comprix.guiyuanengine.com/partner/ |
 | API 健康检查 | https://comprix.guiyuanengine.com/api/health |
 
-链路：阿里云 CDN（HTTPS）→ ECS nginx（`deploy/nginx-comprix.conf`，:80）→ API `127.0.0.1:3010`；三端静态资源由 nginx 回源 OSS `scu-broker-web/scu/`（`customer/`、`admin/`、`partner/` 各自独立目录；CI 的 RAM 账号仅授权 `scu/*` 前缀）。
+链路：阿里云 CDN（HTTPS）直回源——静态三端（`/`、`/admin/`、`/partner/`）由 CDN 直接回源 OSS `scu-broker-web/scu/`（路径→前缀映射与 SPA 回退由 CDN 回源 URI 重写规则实现，含 `/assets/`→`/scu/customer/assets/`、无扩展名路径→对应端 `index.html`）；`/api/`、`/uploads/` 由 CDN 条件源站（规则引擎匹配 `*/api/*`、`*/uploads/*`）回源 ECS nginx（:80，回源 HOST = comprix.guiyuanengine.com，回源协议强制 HTTP）→ API `127.0.0.1:3010`。CI 的 RAM 账号仅授权 `scu/*` 前缀。
+
+注意：bucket `scu-broker-web` 在另一个阿里云账号下，需其开启 `scu/*` 匿名读（bucket policy `oss:GetObject`，Principal `*`），否则静态资源一律 403。ECS 上的 `deploy/nginx-comprix.conf` 仍承载 `/api/`、`/uploads/` 反代；其中 OSS 相关 location 已不再被 CDN 流量触发，仅作本机兜底。
 
 前端 API 路径：构建时注入 `VITE_API_BASE=/api`（默认值即 `/api`，**不要**沿用 `/scu` 环境的 `/scu/api`）；API 侧 `.env` 的 `PUBLIC_PATH_PREFIX` 留空。
 
