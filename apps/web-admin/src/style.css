@@ -108,7 +108,15 @@ a {
 .admin-brand {
   display: flex;
   align-items: center;
+  gap: 9px;
   flex-shrink: 0;
+}
+
+.admin-brand-logo {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  object-fit: cover;
 }
 
 .admin-brand-mark {
@@ -124,6 +132,41 @@ a {
   font-weight: 700;
   letter-spacing: 0.06em;
   color: #ff9300;
+}
+
+.listings-table .el-loading-spinner .circular {
+  display: none;
+}
+
+.listings-table .el-loading-spinner::before {
+  content: '';
+  display: block;
+  width: 48px;
+  height: 48px;
+  margin: 0 auto;
+  background: linear-gradient(
+    110deg,
+    #ff9300 0%,
+    #ffcf66 24%,
+    #ff9300 48%,
+    #fff0bd 72%,
+    #ff9300 100%
+  );
+  background-size: 240% 100%;
+  -webkit-mask: var(--listing-loading-mask) center / contain no-repeat;
+  mask: var(--listing-loading-mask) center / contain no-repeat;
+  animation: listing-logo-flow 1.5s linear infinite;
+}
+
+.listings-table .el-loading-spinner .el-loading-text {
+  margin-top: 10px;
+  color: #64748b;
+}
+
+@keyframes listing-logo-flow {
+  to {
+    background-position: 100% 50%;
+  }
 }
 
 .admin-header-spacer {

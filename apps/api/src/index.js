@@ -327,6 +327,19 @@ async function start() {
   const alter = process.env.DB_SYNC_ALTER === '1';
   await sequelize.sync(alter ? { alter: true } : undefined);
   await ensureFrdPostSync();
+  const { Listing } = await import('./models/index.js');
+  const listingCount = await Listing.count();
+  if (listingCount === 0) {
+    console.log('[seed-listings] no listings found; initializing sample listings');
+    const { execFileSync } = await import('node:child_process');
+    const { fileURLToPath } = await import('node:url');
+    const { dirname, join } = await import('node:path');
+    const scriptsDir = dirname(fileURLToPath(import.meta.url));
+    execFileSync(process.execPath, [join(scriptsDir, '../scripts/seed-listings.js')], {
+      stdio: 'inherit',
+      env: process.env,
+    });
+  }
   const { startFrdScheduler } = await import('./jobs/scheduler.js');
   startFrdScheduler();
   // 日切后自动补齐今日行情，避免大厅空价

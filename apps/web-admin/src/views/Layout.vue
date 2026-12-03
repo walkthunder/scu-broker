@@ -17,6 +17,7 @@ import { clearAuth, getUser } from '../api';
 const route = useRoute();
 const router = useRouter();
 const user = computed(() => getUser());
+const adminLogo = `${import.meta.env.BASE_URL}admin-favicon.png`;
 
 const menuGroups = [
   {
@@ -75,7 +76,9 @@ const menuGroups = [
   },
 ];
 
-const defaultOpeneds = menuGroups.map((g) => g.title);
+const activeGroup = computed(() =>
+  menuGroups.find((group) => group.items.some((item) => item.path === route.path))?.title,
+);
 
 const roleLabel = computed(() => {
   const r = user.value?.role;
@@ -96,6 +99,7 @@ function onUserCommand(cmd) {
   <el-container class="admin-shell" direction="vertical">
     <el-header class="admin-header" height="56px">
       <div class="admin-brand">
+        <img class="admin-brand-logo" :src="adminLogo" alt="" />
         <span class="admin-brand-name">硅元引擎</span>
       </div>
       <div class="admin-header-spacer" />
@@ -127,9 +131,10 @@ function onUserCommand(cmd) {
     <el-container class="admin-body">
       <el-aside class="admin-aside" width="232px">
         <el-menu
+          :key="route.path"
           class="admin-menu"
           :default-active="route.path"
-          :default-openeds="defaultOpeneds"
+          :default-openeds="activeGroup ? [activeGroup] : []"
           background-color="transparent"
           text-color="#8a94a6"
           active-text-color="#ffffff"

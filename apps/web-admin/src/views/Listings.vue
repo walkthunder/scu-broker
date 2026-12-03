@@ -28,6 +28,7 @@ const platforms = ref([]);
 const skus = ref([]);
 const suppliers = ref([]);
 const loading = ref(false);
+const loadingMask = `url(${import.meta.env.BASE_URL}admin-favicon.png)`;
 const filter = reactive({ status: '', platform_id: '', keyword: '' });
 
 const visible = ref(false);
@@ -284,7 +285,16 @@ async function remove(row) {
       <el-button type="primary" style="margin-left: auto" @click="open(null)">新建标的</el-button>
     </div>
 
-    <el-table v-loading="loading" :data="rows">
+    <el-table
+      v-loading="loading"
+      class="listings-table"
+      :data="rows"
+      :style="{ '--listing-loading-mask': loadingMask }"
+      element-loading-background="rgba(255, 255, 255, 0.78)"
+    >
+      <template #empty>
+        <span>暂无标的</span>
+      </template>
       <el-table-column label="挂牌机构 / 场内编号" width="170">
         <template #default="{ row }">
           <template v-if="row.channel">
