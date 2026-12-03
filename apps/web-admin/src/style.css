@@ -134,11 +134,11 @@ a {
   color: #ff9300;
 }
 
-.listings-table .el-loading-spinner .circular {
+.app-loading-logo .el-loading-spinner .circular {
   display: none;
 }
 
-.listings-table .el-loading-spinner::before {
+.app-loading-logo .el-loading-spinner::before {
   content: '';
   display: block;
   width: 48px;
@@ -153,17 +153,17 @@ a {
     #ff9300 100%
   );
   background-size: 240% 100%;
-  -webkit-mask: var(--listing-loading-mask) center / contain no-repeat;
-  mask: var(--listing-loading-mask) center / contain no-repeat;
-  animation: listing-logo-flow 1.5s linear infinite;
+  -webkit-mask: var(--app-loading-mask) center / contain no-repeat;
+  mask: var(--app-loading-mask) center / contain no-repeat;
+  animation: app-loading-logo-flow 1.5s linear infinite;
 }
 
-.listings-table .el-loading-spinner .el-loading-text {
+.app-loading-logo .el-loading-spinner .el-loading-text {
   margin-top: 10px;
   color: #64748b;
 }
 
-@keyframes listing-logo-flow {
+@keyframes app-loading-logo-flow {
   to {
     background-position: 100% 50%;
   }
