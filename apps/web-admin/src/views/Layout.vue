@@ -6,6 +6,7 @@ import {
   Coin,
   Document,
   Odometer,
+  PriceTag,
   Shop,
   SwitchButton,
   TrendCharts,
@@ -54,6 +55,14 @@ const menuGroups = [
       { path: '/orders', label: '订单管理' },
       { path: '/finance', label: '财务管理' },
       { path: '/crm', label: '销售 CRM' },
+    ],
+  },
+  {
+    title: '标的与挂牌',
+    icon: PriceTag,
+    items: [
+      { path: '/listings', label: '标的列表' },
+      { path: '/listing-platforms', label: '挂牌渠道' },
     ],
   },
   {

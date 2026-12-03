@@ -9,6 +9,7 @@ import authRoutes from './routes/auth.js';
 import customerRoutes from './routes/customer.js';
 import adminRoutes from './routes/admin.js';
 import frdRoutes from './routes/frd.js';
+import listingsPublicRoutes from './routes/listings-public.js';
 
 const app = express();
 app.set('etag', false);
@@ -31,6 +32,7 @@ app.use('/api', authRoutes);
 app.use('/api/customer', customerRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/frd', frdRoutes);
+app.use('/api/public', listingsPublicRoutes);
 
 app.use(errorHandler);
 

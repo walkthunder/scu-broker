@@ -20,6 +20,8 @@ import Rights from './views/Rights.vue';
 import Crm from './views/Crm.vue';
 import Risk from './views/Risk.vue';
 import Partners from './views/Partners.vue';
+import Listings from './views/Listings.vue';
+import ListingPlatforms from './views/ListingPlatforms.vue';
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -43,6 +45,8 @@ const router = createRouter({
         { path: 'crm', component: Crm },
         { path: 'risk', component: Risk },
         { path: 'partners', component: Partners },
+        { path: 'listings', component: Listings },
+        { path: 'listing-platforms', component: ListingPlatforms },
         { path: 'rfqs', component: Rfqs },
         { path: 'orders', component: Orders },
         { path: 'finance', component: Finance },

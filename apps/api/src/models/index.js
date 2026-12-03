@@ -576,6 +576,16 @@ User.hasMany(MtmStatement, { foreignKey: 'user_id', as: 'mtm_statements' });
 
 User.belongsTo(Supplier, { foreignKey: 'supplier_id', as: 'supplier' });
 
+export { ListingPlatform, Listing, ListingChannel } from './listing-models.js';
+import { ListingPlatform, Listing, ListingChannel } from './listing-models.js';
+
+Listing.belongsTo(Sku, { foreignKey: 'sku_id', as: 'sku' });
+Listing.belongsTo(Supplier, { foreignKey: 'supplier_id', as: 'supplier' });
+Listing.hasMany(ListingChannel, { foreignKey: 'listing_id', as: 'channels' });
+ListingChannel.belongsTo(Listing, { foreignKey: 'listing_id', as: 'listing' });
+ListingChannel.belongsTo(ListingPlatform, { foreignKey: 'platform_id', as: 'platform' });
+ListingPlatform.hasMany(ListingChannel, { foreignKey: 'platform_id', as: 'channels' });
+
 export const models = {
   User,
   Sku,
@@ -611,4 +621,7 @@ export const models = {
   CrmNote,
   PartnerApplication,
   MtmStatement,
+  ListingPlatform,
+  Listing,
+  ListingChannel,
 };

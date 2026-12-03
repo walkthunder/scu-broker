@@ -23,6 +23,7 @@ import {
   ORDER_STATUS_TIMESTAMPS,
 } from '../services/order-state.js';
 import forwardsRoutes from './admin-forwards.js';
+import listingsRoutes from './admin-listings.js';
 import { dashboardForwardStats } from '../services/forward-settle.js';
 import { todayShanghai } from '../utils/market.js';
 import { expirePendingQuotes, ensureDealFeedDraft } from '../services/deal-feed.js';
@@ -781,5 +782,6 @@ router.post('/jobs/expire-quotes', ...staff, requireRoles('admin'), async (_req,
 
 
 router.use(forwardsRoutes);
+router.use('/listing-center', listingsRoutes);
 
 export default router;
