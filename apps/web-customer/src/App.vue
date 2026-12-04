@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
+import { ElConfigProvider } from 'element-plus';
+import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import { currentUser, clearAuth } from './api';
 
 const router = useRouter();
@@ -81,58 +83,60 @@ function logout() {
 </script>
 
 <template>
-  <router-view v-if="route.name === 'login'" :key="route.fullPath" />
-  <div v-else class="customer-shell">
-    <header class="customer-header">
-      <button class="customer-menu-toggle" type="button" aria-label="打开导航" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">☰</button>
-      <router-link class="customer-brand" to="/">
-        <img :src="logo" alt="" />
-        <span>硅元引擎</span>
-      </router-link>
-      <span class="customer-header-spacer" />
-      <template v-if="user">
-        <div class="customer-account-menu">
-          <button class="customer-account-trigger" type="button" :aria-expanded="accountMenuOpen" aria-haspopup="menu" @click="accountMenuOpen = !accountMenuOpen">
-            <span class="customer-avatar">{{ accountInitial }}</span>
-            <span class="customer-account">{{ user.name || user.email || user.phone }}</span>
-            <svg class="customer-account-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-          </button>
-          <div v-if="accountMenuOpen" class="customer-account-dropdown" role="menu">
-            <div class="customer-account-meta">
-              <strong>{{ user.name || user.email || user.phone }}</strong>
-              <span>客户账户</span>
-            </div>
-            <router-link to="/account" role="menuitem" @click="accountMenuOpen = false">账号设置</router-link>
-            <button type="button" role="menuitem" @click="logout">退出登录</button>
-          </div>
-        </div>
-      </template>
-      <router-link v-else class="customer-header-action" to="/login">登录</router-link>
-    </header>
-    <div class="customer-body">
-      <button v-if="menuOpen" class="customer-menu-backdrop" aria-label="关闭导航" @click="menuOpen = false" />
-      <aside class="customer-sidebar" :class="{ 'is-open': menuOpen }">
-        <nav aria-label="主导航">
-          <div v-for="group in groups" :key="group.title" class="customer-nav-group">
-            <button class="customer-nav-title" :class="{ 'has-active': group === activeGroup }" type="button" :title="group.title"
-              :aria-expanded="expandedGroups.has(group.title)" @click="toggleGroup(group.title)">
-              <svg class="customer-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="iconPaths[group.icon]" /></svg>
-              <span class="customer-nav-label">{{ group.title }}</span>
-              <svg class="customer-nav-arrow" :class="{ expanded: expandedGroups.has(group.title) }" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+  <ElConfigProvider :locale="zhCn">
+    <router-view v-if="route.name === 'login'" :key="route.fullPath" />
+    <div v-else class="customer-shell">
+      <header class="customer-header">
+        <button class="customer-menu-toggle" type="button" aria-label="打开导航" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">☰</button>
+        <router-link class="customer-brand" to="/">
+          <img :src="logo" alt="" />
+          <span>硅元引擎</span>
+        </router-link>
+        <span class="customer-header-spacer" />
+        <template v-if="user">
+          <div class="customer-account-menu">
+            <button class="customer-account-trigger" type="button" :aria-expanded="accountMenuOpen" aria-haspopup="menu" @click="accountMenuOpen = !accountMenuOpen">
+              <span class="customer-avatar">{{ accountInitial }}</span>
+              <span class="customer-account">{{ user.name || user.email || user.phone }}</span>
+              <svg class="customer-account-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
             </button>
-            <div v-show="expandedGroups.has(group.title)" class="customer-nav-submenu">
-              <router-link v-for="item in group.items" :key="item.to" :to="item.to"
-                class="customer-nav-link" :class="{ active: item.names.includes(route.name) }" :title="item.label">
-                <svg class="customer-nav-item-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="iconPaths[item.icon]" /></svg>
-                <span class="customer-nav-label">{{ item.label }}</span>
-              </router-link>
+            <div v-if="accountMenuOpen" class="customer-account-dropdown" role="menu">
+              <div class="customer-account-meta">
+                <strong>{{ user.name || user.email || user.phone }}</strong>
+                <span>客户账户</span>
+              </div>
+              <router-link to="/account" role="menuitem" @click="accountMenuOpen = false">账号设置</router-link>
+              <button type="button" role="menuitem" @click="logout">退出登录</button>
             </div>
           </div>
-        </nav>
-      </aside>
-      <main class="app-main customer-main">
-        <router-view :key="route.fullPath" />
-      </main>
+        </template>
+        <router-link v-else class="customer-header-action" to="/login">登录</router-link>
+      </header>
+      <div class="customer-body">
+        <button v-if="menuOpen" class="customer-menu-backdrop" aria-label="关闭导航" @click="menuOpen = false" />
+        <aside class="customer-sidebar" :class="{ 'is-open': menuOpen }">
+          <nav aria-label="主导航">
+            <div v-for="group in groups" :key="group.title" class="customer-nav-group">
+              <button class="customer-nav-title" :class="{ 'has-active': group === activeGroup }" type="button" :title="group.title"
+                :aria-expanded="expandedGroups.has(group.title)" @click="toggleGroup(group.title)">
+                <svg class="customer-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="iconPaths[group.icon]" /></svg>
+                <span class="customer-nav-label">{{ group.title }}</span>
+                <svg class="customer-nav-arrow" :class="{ expanded: expandedGroups.has(group.title) }" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4-4-4" /></svg>
+              </button>
+              <div v-show="expandedGroups.has(group.title)" class="customer-nav-submenu">
+                <router-link v-for="item in group.items" :key="item.to" :to="item.to"
+                  class="customer-nav-link" :class="{ active: item.names.includes(route.name) }" :title="item.label">
+                  <svg class="customer-nav-item-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="iconPaths[item.icon]" /></svg>
+                  <span class="customer-nav-label">{{ item.label }}</span>
+                </router-link>
+              </div>
+            </div>
+          </nav>
+        </aside>
+        <main class="app-main customer-main">
+          <router-view :key="route.fullPath" />
+        </main>
+      </div>
     </div>
-  </div>
+  </ElConfigProvider>
 </template>
