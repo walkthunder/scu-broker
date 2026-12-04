@@ -278,6 +278,14 @@ function customerLabel(user) {
   return [user.company_name, user.name, user.email || user.phone].filter(Boolean).join(' · ');
 }
 
+function hasDealPrice(deal) {
+  return deal?.deal_price !== null && deal?.deal_price !== undefined && deal?.deal_price !== '';
+}
+
+function hasValue(value) {
+  return value !== null && value !== undefined && value !== '';
+}
+
 function customerOptionLabel(user) {
   return user.company_name || user.name || '未命名客户';
 }
@@ -318,7 +326,7 @@ function fmt(value) {
       <el-date-picker v-model="filter.from" type="date" value-format="YYYY-MM-DD" placeholder="开始日期" @change="load" />
       <el-date-picker v-model="filter.to" type="date" value-format="YYYY-MM-DD" placeholder="结束日期" @change="load" />
       <el-input v-model="filter.keyword" clearable placeholder="标的名称或交易号" @change="load" />
-      <el-button @click="load">查询</el-button>
+      <el-button type="primary" @click="load">查询</el-button>
     </div>
 
     <el-table v-loading="loading" :data="rows" size="small" :fit="false" stripe class="auction-deals-table">
@@ -441,6 +449,27 @@ function fmt(value) {
         </el-descriptions-item>
         <el-descriptions-item label="起拍价 / 保证金">
           {{ transitionRow.start_price ?? '—' }} / {{ transitionRow.deposit ?? '—' }}
+        </el-descriptions-item>
+        <el-descriptions-item v-if="hasDealPrice(transitionRow)" label="成交价">
+          {{ transitionRow.deal_price }}
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="hasValue(transitionRow.deal_at)"
+          label="成交时间"
+        >
+          {{ fmt(transitionRow.deal_at) }}
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="hasValue(transitionRow.payment_amount) || hasValue(transitionRow.paid_at)"
+          label="付款金额 / 付款时间"
+        >
+          {{ transitionRow.payment_amount ?? '—' }} / {{ fmt(transitionRow.paid_at) }}
+        </el-descriptions-item>
+        <el-descriptions-item v-if="hasValue(transitionRow.delivered_dcu)" label="交付 DCU">
+          {{ transitionRow.delivered_dcu }}
+        </el-descriptions-item>
+        <el-descriptions-item v-if="hasValue(transitionRow.started_at)" label="开始使用时间">
+          {{ fmt(transitionRow.started_at) }}
         </el-descriptions-item>
       </el-descriptions>
       <el-form label-position="top">
