@@ -113,7 +113,7 @@ function fmtTime(v) {
           </button>
           <p v-if="!rfqs.length" class="py-8 text-center text-sm text-slate-500">
             暂无询价。
-            <router-link to="/" class="text-amber-500 hover:underline">去行情大厅</router-link>
+            <router-link to="/listings" class="text-amber-500 hover:underline">去标的列表</router-link>
           </p>
         </div>
         <div class="panel mt-3 hidden overflow-x-auto md:block">
@@ -145,7 +145,7 @@ function fmtTime(v) {
               <tr v-if="!rfqs.length">
                 <td colspan="6" class="py-8 text-center text-slate-500">
                   暂无询价。
-                  <router-link to="/" class="text-amber-500 hover:underline">去行情大厅</router-link>
+                  <router-link to="/listings" class="text-amber-500 hover:underline">去标的列表</router-link>
                 </td>
               </tr>
             </tbody>

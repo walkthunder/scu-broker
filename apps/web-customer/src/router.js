@@ -1,7 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { getToken } from './api';
-import Prices from './views/Prices.vue';
-import SkuDetail from './views/SkuDetail.vue';
 import RfqForm from './views/RfqForm.vue';
 import RfqSuccess from './views/RfqSuccess.vue';
 import MyOrders from './views/MyOrders.vue';
@@ -23,9 +21,8 @@ import Listings from './views/Listings.vue';
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', name: 'prices', component: Prices },
+    { path: '/', redirect: { name: 'listings' } },
     { path: '/listings', name: 'listings', component: Listings, meta: { auth: true } },
-    { path: '/sku/:id', name: 'sku-detail', component: SkuDetail },
     { path: '/login', name: 'login', component: Login },
     { path: '/rfq', name: 'rfq', component: RfqForm, meta: { auth: true } },
     { path: '/rfq/success', name: 'rfq-success', component: RfqSuccess, meta: { auth: true } },
@@ -54,7 +51,7 @@ router.beforeEach((to) => {
     return { name: 'login', query: { redirect: to.fullPath } };
   }
   if (to.name === 'login' && getToken()) {
-    return { path: typeof to.query.redirect === 'string' ? to.query.redirect : '/mine' };
+    return { path: typeof to.query.redirect === 'string' ? to.query.redirect : '/listings' };
   }
 });
 

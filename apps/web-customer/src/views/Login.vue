@@ -21,7 +21,7 @@ const busy = ref(false);
 
 onMounted(() => {
   if (isLoggedIn.value) {
-    router.replace(route.query.redirect || '/mine');
+    router.replace(route.query.redirect || '/listings');
   }
 });
 
@@ -70,7 +70,7 @@ async function submitLogin() {
       body,
     });
     setAuth(res.data.token, res.data.user);
-    router.replace(route.query.redirect || '/mine');
+    router.replace(route.query.redirect || '/listings');
   } catch (e) {
     err.value = e.message;
   } finally {
@@ -99,7 +99,7 @@ async function submitRegister() {
       },
     });
     setAuth(res.data.token, res.data.user);
-    router.replace(route.query.redirect || '/mine');
+    router.replace(route.query.redirect || '/listings');
   } catch (e) {
     err.value = e.message;
   } finally {

@@ -12,8 +12,7 @@ const menuOpen = ref(false);
 const accountMenuOpen = ref(false);
 const logo = `${import.meta.env.BASE_URL}favicon.png`;
 const groups = [
-  { title: '行情与交易', icon: 'chart', items: [
-    { to: '/', label: '行情大厅', icon: 'dashboard', names: ['prices', 'sku-detail'] },
+  { title: '标的与交易', icon: 'chart', items: [
     { to: '/listings', label: '标的列表', icon: 'tag', names: ['listings'] },
     { to: '/indices', label: '价格指数', icon: 'trend', names: ['indices'] },
     { to: '/spot', label: '现货交易', icon: 'swap', names: ['spot'] },
@@ -78,7 +77,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeAccountMenu));
 function logout() {
   accountMenuOpen.value = false;
   clearAuth();
-  router.push('/');
+  router.replace({ name: 'login' });
 }
 </script>
 
@@ -88,7 +87,7 @@ function logout() {
     <div v-else class="customer-shell">
       <header class="customer-header">
         <button class="customer-menu-toggle" type="button" aria-label="打开导航" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">☰</button>
-        <router-link class="customer-brand" to="/">
+        <router-link class="customer-brand" to="/listings">
           <img :src="logo" alt="" />
           <span>硅元引擎</span>
         </router-link>

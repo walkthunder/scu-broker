@@ -1,6 +1,6 @@
 # CompriX（scu-broker）
 
-算力 / Token **行情大厅 + Broker 成交操作系统**，并延伸至价格指数、远期/预售对冲、交割与伙伴协作。原则：**人谈机记**——线下谈价，系统记状态、报价、财务与脱敏动态。
+算力 / Token **价格发现与 Broker 成交操作系统**，并延伸至价格指数、远期/预售对冲、交割与伙伴协作。原则：**人谈机记**——线下谈价，系统记状态、报价、财务与脱敏动态。
 
 | 文档 | 用途 |
 |------|------|
@@ -15,7 +15,7 @@
 
 ```
 apps/api           Express + Sequelize + MySQL / MariaDB
-apps/web-customer  Vue3 + Tailwind（客户行情大厅）
+apps/web-customer  Vue3 + Tailwind（客户交易与标的列表）
 apps/web-admin     Vue3 + Element Plus（Broker/Admin）
 apps/web-partner   Vue3 + Element Plus（供给伙伴门户）
 apps/website       Vue3 + TypeScript + Tailwind（营销官网）
@@ -91,7 +91,7 @@ cd apps/website && npm install && npm run dev
 
 ## 已落地能力（摘要）
 
-- **客户**：行情、询价成交、指数、远期/预售、权益、控制台、交割意愿；Element Plus 控件使用简体中文
+- **客户**：标的列表、询价成交、指数、远期/预售、权益、控制台、交割意愿；登录后默认进入标的列表，Element Plus 控件使用简体中文
 - **后台**：价格引擎双人发布、挂单/RFQ、远期结算、权益、交割、CRM、风控作业  
 - **伙伴**：入驻、产能、渠道成交、凭证  
 - **测试**：`npm test` / 页面接口矩阵见 [docs/测试说明.md](docs/测试说明.md)；沙盘 `npm run sandbox:forward`
