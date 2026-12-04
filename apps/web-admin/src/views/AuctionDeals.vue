@@ -441,7 +441,7 @@ function fmt(value) {
         :column="1"
         border
         size="small"
-        :label-width="92"
+        :label-width="120"
         class="transition-deal-summary"
       >
         <el-descriptions-item label="交易号">{{ transitionRow.deal_no || '—' }}</el-descriptions-item>
@@ -464,22 +464,13 @@ function fmt(value) {
           {{ transitionRow.deal_price }}
         </el-descriptions-item>
         <el-descriptions-item
-          v-if="hasValue(transitionRow.deal_at)"
-          label="成交时间"
+          v-if="hasValue(transitionRow.payment_amount)"
+          label="付款金额"
         >
-          {{ fmt(transitionRow.deal_at) }}
-        </el-descriptions-item>
-        <el-descriptions-item
-          v-if="hasValue(transitionRow.payment_amount) || hasValue(transitionRow.paid_at)"
-          label="付款金额 / 付款时间"
-        >
-          {{ transitionRow.payment_amount ?? '—' }} / {{ fmt(transitionRow.paid_at) }}
+          {{ transitionRow.payment_amount }}
         </el-descriptions-item>
         <el-descriptions-item v-if="hasValue(transitionRow.delivered_dcu)" label="交付 DCU">
           {{ transitionRow.delivered_dcu }}
-        </el-descriptions-item>
-        <el-descriptions-item v-if="hasValue(transitionRow.started_at)" label="开始使用时间">
-          {{ fmt(transitionRow.started_at) }}
         </el-descriptions-item>
       </el-descriptions>
       <el-form label-position="top">
@@ -577,10 +568,22 @@ function fmt(value) {
         <el-button class="attachment-upload" @click="attachmentInput?.click()">上传附件</el-button>
         <h3 class="section-title">状态时间线</h3>
         <el-timeline>
-          <el-timeline-item v-for="event in detail.events || []" :key="event.id" :timestamp="fmt(event.occurred_at)">
-            {{ event.event_type === 'correction' ? '更正：' : '' }}
-            {{ event.from_status || '新建' }} → {{ event.to_status }}
-            · {{ event.operator?.name || '运营' }} · {{ event.remark || '—' }}
+          <el-timeline-item
+            v-for="event in detail.events || []"
+            :key="event.id"
+            :timestamp="fmt(event.created_at || event.occurred_at)"
+            color="var(--el-color-primary)"
+          >
+            <template v-if="event.from_status && event.from_status !== event.to_status">
+              {{ event.event_type === 'correction' ? '更正：' : '' }}
+              {{ event.from_status }} →
+              {{ event.to_status || '新建' }}
+              · {{ event.operator?.name || '运营' }}
+              <template v-if="event.remark"> · {{ event.remark }}</template>
+            </template>
+            <template v-else>
+              {{ event.to_status || '新建' }}
+            </template>
           </el-timeline-item>
         </el-timeline>
       </template>
@@ -602,6 +605,7 @@ function fmt(value) {
 .auction-form-grid :deep(.el-form-item) { margin-bottom: 16px; }
 .transition-current-status { margin-bottom: 18px; color: var(--el-text-color-secondary); }
 .transition-deal-summary { margin-bottom: 22px; }
+.transition-deal-summary :deep(.el-descriptions__label) { white-space: nowrap; }
 .transition-deal-summary :deep(.el-descriptions__content) { overflow-wrap: anywhere; }
 .transition-current-status + .el-form :deep(.el-select) { width: 100%; }
 .section-title { margin: 24px 0 16px; font-size: 15px; }
