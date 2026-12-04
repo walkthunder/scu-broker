@@ -333,6 +333,16 @@ async function start() {
     'listing_platform_id',
     '`listing_platform_id` INT UNSIGNED NULL',
   );
+  await ensureColumn(
+    'auction_deals',
+    'auction_method',
+    "`auction_method` ENUM('总价拍卖','单价拍卖') NULL",
+  );
+  await ensureColumn(
+    'auction_deals',
+    'usage_period_months',
+    '`usage_period_months` INT UNSIGNED NULL',
+  );
   await ensureModifyColumn(
     'auction_deals',
     'customer_user_id',

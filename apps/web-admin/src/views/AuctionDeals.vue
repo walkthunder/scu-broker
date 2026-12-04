@@ -7,7 +7,6 @@ const rows = ref([]);
 const customers = ref([]);
 const providers = ref([]);
 const platforms = ref([]);
-const skus = ref([]);
 const loading = ref(false);
 const dialog = ref(false);
 const detail = ref(null);
@@ -30,7 +29,7 @@ const statusTransitions = {
   已交付: ['使用中', '已退款', '争议'],
   使用中: ['待核销', '已退款', '争议'],
   待核销: ['已核销', '争议'],
-  已核销: ['已结算', '争议'],
+  已核销: [],
   已结算: ['争议'],
   已取消: [],
   已退款: [],
@@ -39,7 +38,8 @@ const statusTransitions = {
 function resetForm() {
   Object.assign(form, {
     id: null, customer_user_id: null, provider_id: null, listing_platform_id: null, source_auction_id: '',
-    source_url: '', title: '', card_model: '', dcu_amount: '', start_price: '', deposit: '',
+    source_url: '', title: '', auction_method: '', usage_period_months: '',
+    dcu_amount: '', start_price: '', deposit: '',
     auction_start_at: '', auction_end_at: '', status: '待开拍', note: '',
   });
 }
@@ -49,18 +49,16 @@ async function load() {
   try {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(filter)) if (value) params.set(key, value);
-    const [dealResult, customerResult, providerResult, platformResult, skuResult] = await Promise.all([
+    const [dealResult, customerResult, providerResult, platformResult] = await Promise.all([
       api(`/auction/deals?${params}`),
       api('/auction/admin/customers'),
       api('/auction/admin/providers'),
       api('/admin/listing-center/platforms'),
-      api('/admin/skus'),
     ]);
     rows.value = dealResult.data || [];
     customers.value = customerResult.data || [];
     providers.value = providerResult.data || [];
     platforms.value = platformResult.data || [];
-    skus.value = (skuResult.data || []).filter((sku) => sku.status !== 'inactive');
   } catch (error) {
     ElMessage.error(error.message || '加载失败');
   } finally {
@@ -83,6 +81,7 @@ async function openEdit(row) {
       auction_start_at: latest.auction_start_at || '',
       auction_end_at: latest.auction_end_at || '',
     });
+    delete form.card_model;
     dialog.value = true;
   } catch (error) {
     ElMessage.error(error.message || '加载交易详情失败');
@@ -95,7 +94,8 @@ async function save() {
     ['listing_platform_id', '挂牌渠道'],
     ['source_url', '拍卖链接'],
     ['source_auction_id', '挂牌编号'],
-    ['card_model', '卡型 SKU'],
+    ['auction_method', '竞价方式'],
+    ['usage_period_months', '使用期'],
     ['dcu_amount', 'DCU'],
     ['start_price', '起拍价'],
     ['deposit', '保证金'],
@@ -109,6 +109,35 @@ async function save() {
     ElMessage.warning(`请填写${missingField[1]}`);
     return;
   }
+  if (!['总价拍卖', '单价拍卖'].includes(form.auction_method)) {
+    ElMessage.warning('请选择有效的竞价方式');
+    return;
+  }
+  const usagePeriodMonths = Number(form.usage_period_months);
+  if (
+    !/^\d+$/.test(String(form.usage_period_months).trim())
+    || !Number.isSafeInteger(usagePeriodMonths)
+    || usagePeriodMonths < 1
+    || usagePeriodMonths > 4294967295
+  ) {
+    ElMessage.warning('使用期必须为正整数月');
+    return;
+  }
+  if (!isValidMoneyAmount(form.start_price)) {
+    ElMessage.warning('起拍价必须为非负数，最多两位小数且不超过 12 位整数');
+    return;
+  }
+  for (const [field, label] of [['deal_price', '成交价'], ['payment_amount', '付款金额']]) {
+    if (!hasValue(form[field])) continue;
+    if (!isValidMoneyAmount(form[field])) {
+      ElMessage.warning(`${label}必须为有效金额`);
+      return;
+    }
+    if (!isMoneyAmountGreater(form[field], form.start_price)) {
+      ElMessage.warning(`起拍价必须小于${label}`);
+      return;
+    }
+  }
   if (Number(form.dcu_amount) < 0 || Number(form.start_price) < 0 || Number(form.deposit) < 0) {
     ElMessage.warning('DCU、起拍价和保证金不能小于 0');
     return;
@@ -120,6 +149,7 @@ async function save() {
   try {
     const isEdit = !!form.id;
     const body = { ...form };
+    delete body.card_model;
     delete body.deal_price;
     delete body.deal_at;
     delete body.payment_amount;
@@ -255,6 +285,28 @@ async function submitTransition() {
     ElMessage.warning('已成交前必须指派供应商');
     return;
   }
+  if (target === '已成交' && !isValidMoneyAmount(transitionFields.deal_price)) {
+    ElMessage.warning('成交价必须为非负数，最多两位小数且不超过 12 位整数');
+    return;
+  }
+  if (
+    target === '已成交'
+    && !isMoneyAmountGreater(transitionFields.deal_price, transitionRow.value?.start_price)
+  ) {
+    ElMessage.warning('起拍价必须小于成交价');
+    return;
+  }
+  if (target === '已付款' && !isValidMoneyAmount(transitionFields.payment_amount)) {
+    ElMessage.warning('付款金额必须为非负数，最多两位小数且不超过 12 位整数');
+    return;
+  }
+  if (
+    target === '已付款'
+    && !isMoneyAmountGreater(transitionFields.payment_amount, transitionRow.value?.start_price)
+  ) {
+    ElMessage.warning('起拍价必须小于付款金额');
+    return;
+  }
   transitionSaving.value = true;
   try {
     const result = await api(`/auction/deals/${row.id}/transition`, {
@@ -308,6 +360,38 @@ function platformLabel(deal) {
 
 function fmt(value) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—';
+}
+
+function formatMoneyInput(value) {
+  const raw = String(value ?? '').replaceAll(',', '');
+  if (!raw || raw === '-') return raw;
+  const match = raw.match(/^(-?)(\d*)(?:\.(\d*))?$/);
+  if (!match) return raw;
+  const [, sign, integer, fraction] = match;
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `${sign}${grouped}${raw.includes('.') ? `.${fraction ?? ''}` : ''}`;
+}
+
+function parseMoneyInput(value) {
+  return String(value ?? '').replaceAll(',', '').trim();
+}
+
+function isValidMoneyAmount(value) {
+  const amount = String(value ?? '').trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(amount)) return false;
+  const integerPart = amount.split('.')[0].replace(/^0+/, '') || '0';
+  return integerPart.length <= 12 && Number.isFinite(Number(amount));
+}
+
+function isMoneyAmountGreater(value, otherValue) {
+  if (!isValidMoneyAmount(value) || !isValidMoneyAmount(otherValue)) return false;
+  return Math.round(Number(value) * 100) > Math.round(Number(otherValue) * 100);
+}
+
+function formatAmount(value) {
+  return hasValue(value)
+    ? `${Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })} 元`
+    : '—';
 }
 </script>
 
@@ -379,22 +463,38 @@ function fmt(value) {
           <el-col :span="12"><el-form-item label="拍卖链接" required><el-input v-model="form.source_url" /></el-form-item></el-col>
           <el-col :span="12"><el-form-item label="挂牌编号" required><el-input v-model="form.source_auction_id" /></el-form-item></el-col>
           <el-col :span="12">
-            <el-form-item label="卡型" required>
-              <el-select v-model="form.card_model" clearable filterable placeholder="选择 SKU">
-                <el-option
-                  v-for="sku in skus"
-                  :key="sku.id"
-                  :label="[sku.name, sku.spec].filter(Boolean).join(' · ')"
-                  :value="sku.name"
-                />
+            <el-form-item label="竞价方式" required>
+              <el-select v-model="form.auction_method" clearable placeholder="选择竞价方式">
+                <el-option label="总价拍卖" value="总价拍卖" />
+                <el-option label="单价拍卖" value="单价拍卖" />
               </el-select>
             </el-form-item>
           </el-col>
+          <el-col :span="12">
+            <el-form-item label="使用期" required>
+              <el-input v-model="form.usage_period_months" inputmode="numeric" placeholder="填写正整数">
+                <template #append>个月</template>
+              </el-input>
+            </el-form-item>
+          </el-col>
           <el-col :span="12"><el-form-item label="DCU" required><el-input v-model="form.dcu_amount" inputmode="decimal" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="起拍价" required><el-input v-model="form.start_price" inputmode="decimal" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="保证金" required><el-input v-model="form.deposit" inputmode="decimal" /></el-form-item></el-col>
+          <el-col :span="12">
+            <el-form-item label="起拍价" required>
+              <el-input v-model="form.start_price" inputmode="decimal" :formatter="formatMoneyInput" :parser="parseMoneyInput">
+                <template #append>元</template>
+              </el-input>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="保证金" required>
+              <el-input v-model="form.deposit" inputmode="decimal" :formatter="formatMoneyInput" :parser="parseMoneyInput">
+                <template #append>元</template>
+              </el-input>
+            </el-form-item>
+          </el-col>
           <el-col :span="12"><el-form-item label="开拍时间" required><el-date-picker v-model="form.auction_start_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" /></el-form-item></el-col>
           <el-col :span="12"><el-form-item label="结束时间" required><el-date-picker v-model="form.auction_end_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" /></el-form-item></el-col>
+          <el-col :span="24"><el-form-item label="备注"><el-input v-model="form.note" type="textarea" :rows="2" /></el-form-item></el-col>
         </el-row>
 
         <div class="auction-form-section-title">客户与供应商</div>
@@ -421,7 +521,6 @@ function fmt(value) {
               <el-tag>{{ form.status || '待开拍' }}</el-tag>
             </el-form-item>
           </el-col>
-          <el-col :span="24"><el-form-item label="内部备注"><el-input v-model="form.note" type="textarea" :rows="2" /></el-form-item></el-col>
         </el-row>
       </el-form>
       <template #footer><el-button @click="dialog = false">取消</el-button><el-button type="primary" @click="save">保存</el-button></template>
@@ -448,8 +547,9 @@ function fmt(value) {
         <el-descriptions-item label="标的名称">{{ transitionRow.title || '—' }}</el-descriptions-item>
         <el-descriptions-item label="挂牌渠道">{{ platformLabel(transitionRow) }}</el-descriptions-item>
         <el-descriptions-item label="挂牌编号">{{ transitionRow.source_auction_id || '—' }}</el-descriptions-item>
-        <el-descriptions-item label="卡型 / DCU">
-          {{ transitionRow.card_model || '—' }} / {{ transitionRow.dcu_amount ?? '—' }}
+        <el-descriptions-item label="DCU">{{ transitionRow.dcu_amount ?? '—' }}</el-descriptions-item>
+        <el-descriptions-item label="竞价方式 / 使用期">
+          {{ transitionRow.auction_method || '—' }} / {{ transitionRow.usage_period_months ? `${transitionRow.usage_period_months} 个月` : '—' }}
         </el-descriptions-item>
         <el-descriptions-item label="客户">
           {{ transitionRow.customer_name_snapshot || customerLabel(transitionRow.customer) }}
@@ -458,16 +558,16 @@ function fmt(value) {
           {{ transitionRow.provider_name_snapshot || transitionRow.provider?.display_name || transitionRow.provider?.name || '未指派' }}
         </el-descriptions-item>
         <el-descriptions-item label="起拍价 / 保证金">
-          {{ transitionRow.start_price ?? '—' }} / {{ transitionRow.deposit ?? '—' }}
+          {{ formatAmount(transitionRow.start_price) }} / {{ formatAmount(transitionRow.deposit) }}
         </el-descriptions-item>
         <el-descriptions-item v-if="hasDealPrice(transitionRow)" label="成交价">
-          {{ transitionRow.deal_price }}
+          {{ formatAmount(transitionRow.deal_price) }}
         </el-descriptions-item>
         <el-descriptions-item
           v-if="hasValue(transitionRow.payment_amount)"
           label="付款金额"
         >
-          {{ transitionRow.payment_amount }}
+          {{ formatAmount(transitionRow.payment_amount) }}
         </el-descriptions-item>
         <el-descriptions-item v-if="hasValue(transitionRow.delivered_dcu)" label="交付 DCU">
           {{ transitionRow.delivered_dcu }}
@@ -485,7 +585,9 @@ function fmt(value) {
           </el-select>
         </el-form-item>
         <el-form-item v-if="transitionTarget === '已成交'" label="成交价" required>
-          <el-input v-model="transitionFields.deal_price" inputmode="decimal" />
+          <el-input v-model="transitionFields.deal_price" inputmode="decimal" :formatter="formatMoneyInput" :parser="parseMoneyInput">
+            <template #append>元</template>
+          </el-input>
         </el-form-item>
         <el-form-item v-if="transitionTarget === '已成交'" label="成交时间" required>
           <el-date-picker v-model="transitionFields.deal_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" />
@@ -501,7 +603,9 @@ function fmt(value) {
           </el-select>
         </el-form-item>
         <el-form-item v-if="transitionTarget === '已付款'" label="付款金额" required>
-          <el-input v-model="transitionFields.payment_amount" inputmode="decimal" />
+          <el-input v-model="transitionFields.payment_amount" inputmode="decimal" :formatter="formatMoneyInput" :parser="parseMoneyInput">
+            <template #append>元</template>
+          </el-input>
         </el-form-item>
         <el-form-item v-if="transitionTarget === '已付款'" label="付款时间" required>
           <el-date-picker v-model="transitionFields.paid_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" />
@@ -540,12 +644,15 @@ function fmt(value) {
             <a v-if="detail.source_url" :href="detail.source_url" target="_blank" rel="noopener noreferrer">打开拍卖页面</a>
             <span v-else>—</span>
           </el-descriptions-item>
-          <el-descriptions-item label="卡型 / DCU">{{ detail.card_model || '—' }} / {{ detail.dcu_amount ?? '—' }}</el-descriptions-item>
-          <el-descriptions-item label="起拍价 / 保证金">{{ detail.start_price ?? '—' }} / {{ detail.deposit ?? '—' }}</el-descriptions-item>
+          <el-descriptions-item label="DCU">{{ detail.dcu_amount ?? '—' }}</el-descriptions-item>
+          <el-descriptions-item label="竞价方式">{{ detail.auction_method || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="使用期">{{ detail.usage_period_months ? `${detail.usage_period_months} 个月` : '—' }}</el-descriptions-item>
+          <el-descriptions-item label="起拍价 / 保证金">{{ formatAmount(detail.start_price) }} / {{ formatAmount(detail.deposit) }}</el-descriptions-item>
           <el-descriptions-item label="开拍时间">{{ fmt(detail.auction_start_at) }}</el-descriptions-item>
           <el-descriptions-item label="结束时间">{{ fmt(detail.auction_end_at) }}</el-descriptions-item>
-          <el-descriptions-item label="成交价 / 成交时间">{{ detail.deal_price ?? '—' }} / {{ fmt(detail.deal_at) }}</el-descriptions-item>
-          <el-descriptions-item label="付款金额 / 付款时间">{{ detail.payment_amount ?? '—' }} / {{ fmt(detail.paid_at) }}</el-descriptions-item>
+          <el-descriptions-item label="成交价 / 成交时间">{{ formatAmount(detail.deal_price) }} / {{ fmt(detail.deal_at) }}</el-descriptions-item>
+          <el-descriptions-item label="付款金额 / 付款时间">{{ formatAmount(detail.payment_amount) }} / {{ fmt(detail.paid_at) }}</el-descriptions-item>
+          <el-descriptions-item label="备注">{{ detail.note || '—' }}</el-descriptions-item>
           <el-descriptions-item label="供应商">{{ detail.provider_name_snapshot || detail.provider?.display_name || detail.provider?.name || '未指派' }}</el-descriptions-item>
           <el-descriptions-item label="交付 DCU / 开始使用">{{ detail.delivered_dcu ?? '—' }} / {{ fmt(detail.started_at) }}</el-descriptions-item>
           <el-descriptions-item label="更新时间">{{ fmt(detail.updated_at) }}</el-descriptions-item>

@@ -22,6 +22,7 @@ import { config } from '../config/index.js';
 
 const router = Router();
 const staff = [authRequired, requireRoles('broker', 'admin')];
+const AUCTION_METHODS = ['总价拍卖', '单价拍卖'];
 
 export const TRANSITIONS = {
   待开拍: ['竞价中', '已取消'],
@@ -32,7 +33,7 @@ export const TRANSITIONS = {
   已交付: ['使用中', '已退款', '争议'],
   使用中: ['待核销', '已退款', '争议'],
   待核销: ['已核销', '争议'],
-  已核销: ['已结算', '争议'],
+  已核销: [],
   已结算: ['争议'],
   已取消: [],
   已退款: [],
@@ -127,6 +128,8 @@ function pickDealFields(body) {
     'source_url',
     'title',
     'card_model',
+    'auction_method',
+    'usage_period_months',
     'dcu_amount',
     'start_price',
     'deposit',
@@ -156,13 +159,46 @@ function assertPositiveOrNull(value, field) {
   if (!Number.isFinite(Number(value)) || Number(value) < 0) throw new AppError(`${field}必须为非负数`);
 }
 
+function assertMoneyAmount(value, field) {
+  if (value === null || value === undefined || value === '') {
+    throw new AppError(`${field}必填`);
+  }
+  const amount = String(value).trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(amount)) {
+    throw new AppError(`${field}必须为非负数，最多两位小数`);
+  }
+  const integerPart = amount.split('.')[0].replace(/^0+/, '') || '0';
+  if (integerPart.length > 12 || !Number.isFinite(Number(amount))) {
+    throw new AppError(`${field}超出可录入范围`);
+  }
+}
+
+function moneyToMinorUnits(value) {
+  const [integerPart, fractionPart = ''] = String(value).trim().split('.');
+  return BigInt(integerPart) * 100n + BigInt(fractionPart.padEnd(2, '0'));
+}
+
+function validateAuctionMoneyRelationships(data) {
+  const startPrice = data.start_price;
+  for (const [field, label] of [['deal_price', '成交价'], ['payment_amount', '付款金额']]) {
+    const value = data[field];
+    if (value === null || value === undefined || value === '') continue;
+    assertMoneyAmount(value, label);
+    assertMoneyAmount(startPrice, '起拍价');
+    if (moneyToMinorUnits(value) <= moneyToMinorUnits(startPrice)) {
+      throw new AppError(`${label}必须大于起拍价`);
+    }
+  }
+}
+
 function validateListingRequiredFields(data) {
   const required = [
     ['title', '标的名称'],
     ['listing_platform_id', '挂牌渠道'],
     ['source_url', '拍卖链接'],
     ['source_auction_id', '挂牌编号'],
-    ['card_model', '卡型 SKU'],
+    ['auction_method', '竞价方式'],
+    ['usage_period_months', '使用期'],
     ['dcu_amount', 'DCU'],
     ['start_price', '起拍价'],
     ['deposit', '保证金'],
@@ -175,10 +211,20 @@ function validateListingRequiredFields(data) {
       throw new AppError(`${label}必填`);
     }
   }
+  assertMoneyAmount(data.start_price, '起拍价');
+  validateAuctionMoneyRelationships(data);
   for (const field of ['dcu_amount', 'start_price', 'deposit']) {
     if (!Number.isFinite(Number(data[field])) || Number(data[field]) < 0) {
       throw new AppError(`${field}必须为非负数`);
     }
+  }
+  if (!AUCTION_METHODS.includes(data.auction_method)) {
+    throw new AppError('竞价方式无效');
+  }
+  const usagePeriod = String(data.usage_period_months).trim();
+  const usagePeriodMonths = Number(usagePeriod);
+  if (!/^\d+$/.test(usagePeriod) || !Number.isSafeInteger(usagePeriodMonths) || usagePeriodMonths < 1 || usagePeriodMonths > 4294967295) {
+    throw new AppError('使用期必须为正整数月');
   }
   if (new Date(data.auction_end_at) <= new Date(data.auction_start_at)) {
     throw new AppError('结束时间必须晚于开拍时间');
@@ -252,6 +298,8 @@ router.get('/listings', authRequired, requireRoles('customer'), async (req, res,
         'source_url',
         'title',
         'card_model',
+        'auction_method',
+        'usage_period_months',
         'dcu_amount',
         'start_price',
         'deposit',
@@ -277,6 +325,8 @@ router.get('/listings', authRequired, requireRoles('customer'), async (req, res,
         source_url: row.source_url,
         title: row.title,
         card_model: row.card_model,
+        auction_method: row.auction_method,
+        usage_period_months: row.usage_period_months,
         dcu_amount: row.dcu_amount,
         start_price: row.start_price,
         deposit: row.deposit,
@@ -397,7 +447,7 @@ router.post('/deals', ...staff, async (req, res, next) => {
     data.auction_start_at = validateDate(data.auction_start_at, '开拍时间');
     data.auction_end_at = validateDate(data.auction_end_at, '结束时间');
     validateListingRequiredFields(data);
-    await validateActiveSku(data.card_model);
+    if (data.card_model) await validateActiveSku(data.card_model);
     const customerUser = data.customer_user_id ? await validateCustomerUser(data.customer_user_id) : null;
     if (data.provider_id) {
       const provider = await Supplier.findByPk(data.provider_id);
@@ -452,7 +502,7 @@ router.put('/deals/:id', ...staff, async (req, res, next) => {
     if ('auction_end_at' in data) data.auction_end_at = validateDate(data.auction_end_at, '结束时间');
     const mergedListingData = { ...deal.toJSON(), ...data };
     validateListingRequiredFields(mergedListingData);
-    await validateActiveSku(mergedListingData.card_model);
+    if ('card_model' in data && data.card_model) await validateActiveSku(data.card_model);
     if ('customer_user_id' in data) {
       const customerUser = data.customer_user_id ? await validateCustomerUser(data.customer_user_id) : null;
       data.customer_name_snapshot = customerUser
@@ -496,13 +546,14 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       : TRANSITIONS[deal.status] || [];
     if (!allowedTransitions.includes(toStatus)) throw new AppError('不允许的状态变更');
     const fields = pickDealFields(req.body || {});
+    validateAuctionMoneyRelationships({ ...deal.toJSON(), ...fields });
     const reasonRequired = ['流拍', '已取消', '已退款', '争议'].includes(toStatus);
     if (reasonRequired && !String(remark || '').trim()) throw new AppError('请填写处理原因');
     if (toStatus === '已成交') {
       const dealPrice = fields.deal_price ?? deal.deal_price;
       const dealAt = fields.deal_at ?? deal.deal_at;
       if (dealPrice == null || !dealAt) throw new AppError('已成交需填写成交价和成交时间');
-      assertPositiveOrNull(dealPrice, '成交价');
+      assertMoneyAmount(dealPrice, '成交价');
       fields.deal_price = dealPrice;
       fields.deal_at = dealAt;
       const customerUserId = fields.customer_user_id ?? deal.customer_user_id;
@@ -522,7 +573,7 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       const paymentAmount = fields.payment_amount ?? deal.payment_amount;
       const paidAt = fields.paid_at ?? deal.paid_at;
       if (paymentAmount == null || !paidAt) throw new AppError('已付款需填写付款金额和付款时间');
-      assertPositiveOrNull(paymentAmount, '付款金额');
+      assertMoneyAmount(paymentAmount, '付款金额');
       fields.payment_amount = paymentAmount;
       fields.paid_at = paidAt;
     }

@@ -128,7 +128,13 @@ onMounted(load);
           <tbody>
             <tr v-for="deal in rows" :key="deal.id">
               <td>{{ platformLabel(deal) }}<small>{{ deal.source_auction_id || deal.deal_no }}</small></td>
-              <td><strong>{{ deal.title }}</strong><small>{{ deal.card_model || '—' }}</small></td>
+              <td>
+                <strong>{{ deal.title }}</strong>
+                <small>{{ deal.card_model || '—' }}</small>
+                <small v-if="deal.auction_method || deal.usage_period_months">
+                  {{ [deal.auction_method, deal.usage_period_months ? `使用期 ${deal.usage_period_months} 个月` : ''].filter(Boolean).join(' · ') }}
+                </small>
+              </td>
               <td>{{ quantity(deal.dcu_amount) }}<small>DCU</small></td>
               <td>{{ date(deal.auction_start_at) }}<small>至 {{ date(deal.auction_end_at) }}</small></td>
               <td class="listing-price">
