@@ -1,0 +1,573 @@
+<script setup>
+import { onMounted, reactive, ref } from 'vue';
+import { ElMessage } from 'element-plus';
+import { api } from '../api';
+
+const rows = ref([]);
+const customers = ref([]);
+const providers = ref([]);
+const platforms = ref([]);
+const skus = ref([]);
+const loading = ref(false);
+const dialog = ref(false);
+const detail = ref(null);
+const transitionDialog = ref(false);
+const transitionRow = ref(null);
+const allowedTransitionStatuses = ref([]);
+const transitionTarget = ref('');
+const transitionRemark = ref('');
+const transitionSaving = ref(false);
+const transitionFields = reactive({});
+const attachmentInput = ref(null);
+const filter = reactive({ status: '', listing_platform_id: '', customer_user_id: '', from: '', to: '', keyword: '' });
+const form = reactive({});
+const statusTransitions = {
+  待开拍: ['竞价中', '已取消'],
+  竞价中: ['已成交', '流拍', '已取消'],
+  已成交: ['已付款', '争议'],
+  流拍: [],
+  已付款: ['已交付', '已退款', '争议'],
+  已交付: ['使用中', '已退款', '争议'],
+  使用中: ['待核销', '已退款', '争议'],
+  待核销: ['已核销', '争议'],
+  已核销: ['已结算', '争议'],
+  已结算: ['争议'],
+  已取消: [],
+  已退款: [],
+};
+
+function resetForm() {
+  Object.assign(form, {
+    id: null, customer_user_id: null, provider_id: null, listing_platform_id: null, source_auction_id: '',
+    source_url: '', title: '', card_model: '', dcu_amount: '', start_price: '', deposit: '',
+    auction_start_at: '', auction_end_at: '', status: '待开拍', note: '',
+  });
+}
+
+async function load() {
+  loading.value = true;
+  try {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filter)) if (value) params.set(key, value);
+    const [dealResult, customerResult, providerResult, platformResult, skuResult] = await Promise.all([
+      api(`/auction/deals?${params}`),
+      api('/auction/admin/customers'),
+      api('/auction/admin/providers'),
+      api('/admin/listing-center/platforms'),
+      api('/admin/skus'),
+    ]);
+    rows.value = dealResult.data || [];
+    customers.value = customerResult.data || [];
+    providers.value = providerResult.data || [];
+    platforms.value = platformResult.data || [];
+    skus.value = (skuResult.data || []).filter((sku) => sku.status !== 'inactive');
+  } catch (error) {
+    ElMessage.error(error.message || '加载失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(load);
+
+function openCreate() {
+  resetForm();
+  dialog.value = true;
+}
+
+async function openEdit(row) {
+  try {
+    const latest = (await api(`/auction/deals/${row.id}`)).data;
+    Object.assign(form, {
+      ...latest,
+      auction_start_at: latest.auction_start_at || '',
+      auction_end_at: latest.auction_end_at || '',
+    });
+    dialog.value = true;
+  } catch (error) {
+    ElMessage.error(error.message || '加载交易详情失败');
+  }
+}
+
+async function save() {
+  const requiredListingFields = [
+    ['title', '标的名称'],
+    ['listing_platform_id', '挂牌渠道'],
+    ['source_url', '拍卖链接'],
+    ['source_auction_id', '挂牌编号'],
+    ['card_model', '卡型 SKU'],
+    ['dcu_amount', 'DCU'],
+    ['start_price', '起拍价'],
+    ['deposit', '保证金'],
+    ['auction_start_at', '开拍时间'],
+    ['auction_end_at', '结束时间'],
+  ];
+  const missingField = requiredListingFields.find(([field]) =>
+    form[field] === null || form[field] === undefined || String(form[field]).trim() === '',
+  );
+  if (missingField) {
+    ElMessage.warning(`请填写${missingField[1]}`);
+    return;
+  }
+  if (Number(form.dcu_amount) < 0 || Number(form.start_price) < 0 || Number(form.deposit) < 0) {
+    ElMessage.warning('DCU、起拍价和保证金不能小于 0');
+    return;
+  }
+  if (new Date(form.auction_end_at) <= new Date(form.auction_start_at)) {
+    ElMessage.warning('结束时间必须晚于开拍时间');
+    return;
+  }
+  try {
+    const isEdit = !!form.id;
+    const body = { ...form };
+    delete body.deal_price;
+    delete body.deal_at;
+    delete body.payment_amount;
+    delete body.paid_at;
+    await api(isEdit ? `/auction/deals/${form.id}` : '/auction/deals', {
+      method: isEdit ? 'PUT' : 'POST',
+      body,
+    });
+    ElMessage.success(isEdit ? '交易已更新' : '交易已创建');
+    dialog.value = false;
+    await load();
+  } catch (error) {
+    ElMessage.error(error.message);
+  }
+}
+
+async function showDetail(row) {
+  try {
+    detail.value = (await api(`/auction/deals/${row.id}`)).data;
+  } catch (error) {
+    ElMessage.error(error.message);
+  }
+}
+
+async function uploadAttachment(event) {
+  const file = event.target.files?.[0];
+  if (!file || !detail.value) return;
+  const body = new FormData();
+  body.append('file', file);
+  body.append('type', 'general');
+  body.append('customer_visible', 'false');
+  try {
+    await api(`/auction/deals/${detail.value.id}/attachments`, { method: 'POST', body });
+    detail.value = (await api(`/auction/deals/${detail.value.id}`)).data;
+    ElMessage.success('附件已上传');
+  } catch (error) {
+    ElMessage.error(error.message || '附件上传失败');
+  } finally {
+    event.target.value = '';
+  }
+}
+
+async function downloadAttachment(dealId, attachment) {
+  try {
+    const response = await fetch(
+      `${import.meta.env.VITE_API_BASE || '/api'}/auction/deals/${dealId}/attachments/${attachment.id}/download`,
+      { headers: { Authorization: `Bearer ${localStorage.getItem('comprix_admin_token')}` } },
+    );
+    if (!response.ok) throw new Error('附件下载失败');
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = attachment.file_name;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    ElMessage.error(error.message || '附件下载失败');
+  }
+}
+
+async function transition(row) {
+  const allowed = row.status === '争议'
+    ? [row.dispute_from_status, '已退款'].filter(Boolean)
+    : statusTransitions[row.status] || [];
+  if (!allowed.length) return;
+  transitionRow.value = row;
+  allowedTransitionStatuses.value = allowed;
+  transitionTarget.value = '';
+  transitionRemark.value = '';
+  Object.keys(transitionFields).forEach((key) => delete transitionFields[key]);
+  transitionDialog.value = true;
+}
+
+function onTransitionTargetChange(target) {
+  Object.keys(transitionFields).forEach((key) => delete transitionFields[key]);
+  const defaults = {
+    已成交: {
+      deal_price: transitionRow.value?.deal_price ?? null,
+      deal_at: transitionRow.value?.deal_at || '',
+      customer_user_id: transitionRow.value?.customer_user_id || null,
+      provider_id: transitionRow.value?.provider_id || null,
+    },
+    已付款: {
+      payment_amount: transitionRow.value?.payment_amount ?? null,
+      paid_at: transitionRow.value?.paid_at || '',
+    },
+    已交付: {
+      provider_id: transitionRow.value?.provider_id || null,
+      delivered_dcu: transitionRow.value?.delivered_dcu ?? null,
+    },
+    使用中: { started_at: '' },
+  };
+  Object.assign(transitionFields, defaults[target] || {});
+}
+
+async function submitTransition() {
+  const row = transitionRow.value;
+  const target = transitionTarget.value;
+  if (!row || !allowedTransitionStatuses.value.includes(target)) {
+    ElMessage.warning('请选择允许的目标状态');
+    return;
+  }
+  const remarkRequired = ['流拍', '已取消', '已退款', '争议'].includes(target);
+  const remark = transitionRemark.value.trim();
+  if (remarkRequired && !remark) {
+    ElMessage.warning('请填写处理原因');
+    return;
+  }
+  for (const value of Object.values(transitionFields)) {
+    if (value === '' || value === null || value === undefined) {
+      ElMessage.warning('请完整填写本次状态登记信息');
+      return;
+    }
+  }
+  if (target === '已交付' && !transitionFields.provider_id && !transitionRow.value?.provider_id) {
+    ElMessage.warning('请先选择供应商');
+    return;
+  }
+  if (target === '已成交' && !transitionFields.customer_user_id && !transitionRow.value?.customer_user_id) {
+    ElMessage.warning('已成交前必须指派客户账号');
+    return;
+  }
+  if (target === '已成交' && !transitionFields.provider_id && !transitionRow.value?.provider_id) {
+    ElMessage.warning('已成交前必须指派供应商');
+    return;
+  }
+  transitionSaving.value = true;
+  try {
+    const result = await api(`/auction/deals/${row.id}/transition`, {
+      method: 'POST',
+      body: {
+        ...transitionFields,
+        to_status: target,
+        version: row.version,
+        remark,
+        customer_visible: !!remark,
+        customer_visible_remark: remark,
+      },
+    });
+    if (result.data) {
+      rows.value = rows.value.map((item) => item.id === result.data.id ? { ...item, ...result.data } : item);
+    }
+    transitionDialog.value = false;
+    ElMessage.success('状态已更新');
+    await load();
+  } catch (error) {
+    ElMessage.error(error.message);
+  } finally {
+    transitionSaving.value = false;
+  }
+}
+
+function customerLabel(user) {
+  if (!user) return '未指派';
+  return [user.company_name, user.name, user.email || user.phone].filter(Boolean).join(' · ');
+}
+
+function customerOptionLabel(user) {
+  return user.company_name || user.name || '未命名客户';
+}
+
+function legacySourceLabel(source) {
+  return ({ jd: '京东拍卖', ali: '阿里拍卖', other: '其他' })[source] || source || '—';
+}
+
+function platformLabel(deal) {
+  return deal.listing_platform?.name || legacySourceLabel(deal.source);
+}
+
+function fmt(value) {
+  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—';
+}
+</script>
+
+<template>
+  <div class="auction-page">
+    <div class="page-head">
+      <div>
+        <h2>拍卖交易</h2>
+        <p class="page-desc">维护拍卖成交、履约、核销和上游结算；客户归属按所选账号隔离。</p>
+      </div>
+      <el-button type="primary" @click="openCreate">新建交易</el-button>
+    </div>
+
+    <div class="auction-toolbar">
+      <el-select v-model="filter.status" class="auction-filter-select" clearable placeholder="全部状态" @change="load">
+        <el-option v-for="status in Object.keys(statusTransitions)" :key="status" :label="status" :value="status" />
+      </el-select>
+      <el-select v-model="filter.listing_platform_id" class="auction-filter-select" clearable placeholder="全部挂牌渠道" @change="load">
+        <el-option v-for="platform in platforms" :key="platform.id" :label="platform.name" :value="platform.id" />
+      </el-select>
+      <el-select v-model="filter.customer_user_id" class="auction-filter-select" clearable filterable placeholder="全部客户" @change="load">
+        <el-option v-for="user in customers" :key="user.id" :label="customerOptionLabel(user)" :value="user.id" />
+      </el-select>
+      <el-date-picker v-model="filter.from" type="date" value-format="YYYY-MM-DD" placeholder="开始日期" @change="load" />
+      <el-date-picker v-model="filter.to" type="date" value-format="YYYY-MM-DD" placeholder="结束日期" @change="load" />
+      <el-input v-model="filter.keyword" clearable placeholder="标的名称或交易号" @change="load" />
+      <el-button @click="load">查询</el-button>
+    </div>
+
+    <el-table v-loading="loading" :data="rows" size="small" :fit="false" stripe class="auction-deals-table">
+      <el-table-column prop="deal_no" label="交易号" width="170" show-overflow-tooltip />
+      <el-table-column prop="title" label="标的" width="230" show-overflow-tooltip />
+      <el-table-column label="客户" width="150" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.customer_name_snapshot || customerLabel(row.customer) }}</template>
+      </el-table-column>
+      <el-table-column label="挂牌渠道" width="130" show-overflow-tooltip>
+        <template #default="{ row }">{{ platformLabel(row) }}</template>
+      </el-table-column>
+      <el-table-column prop="dcu_amount" label="DCU" width="100" />
+      <el-table-column label="状态" width="100">
+        <template #default="{ row }"><el-tag>{{ row.status }}</el-tag></template>
+      </el-table-column>
+      <el-table-column label="状态修改时间" width="190">
+        <template #default="{ row }">{{ fmt(row.status_changed_at) }}</template>
+      </el-table-column>
+      <el-table-column label="操作" width="220" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="showDetail(row)">详情</el-button>
+          <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+          <el-button link type="warning" @click="transition(row)">登记状态</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-dialog v-model="dialog" :title="form.id ? '编辑拍卖交易' : '新建拍卖交易'" width="min(960px, 94vw)">
+      <el-form label-width="92px" class="auction-deal-form">
+        <div class="auction-form-section-title">标的信息</div>
+        <el-row :gutter="20" class="auction-form-grid">
+          <el-col :span="12"><el-form-item label="标的名称" required><el-input v-model="form.title" /></el-form-item></el-col>
+          <el-col :span="12">
+            <el-form-item label="挂牌渠道" required>
+              <el-select v-model="form.listing_platform_id" clearable placeholder="选择挂牌渠道">
+                <el-option v-for="platform in platforms" :key="platform.id" :label="platform.name" :value="platform.id" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12"><el-form-item label="拍卖链接" required><el-input v-model="form.source_url" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="挂牌编号" required><el-input v-model="form.source_auction_id" /></el-form-item></el-col>
+          <el-col :span="12">
+            <el-form-item label="卡型" required>
+              <el-select v-model="form.card_model" clearable filterable placeholder="选择 SKU">
+                <el-option
+                  v-for="sku in skus"
+                  :key="sku.id"
+                  :label="[sku.name, sku.spec].filter(Boolean).join(' · ')"
+                  :value="sku.name"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12"><el-form-item label="DCU" required><el-input v-model="form.dcu_amount" inputmode="decimal" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="起拍价" required><el-input v-model="form.start_price" inputmode="decimal" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="保证金" required><el-input v-model="form.deposit" inputmode="decimal" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="开拍时间" required><el-date-picker v-model="form.auction_start_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="结束时间" required><el-date-picker v-model="form.auction_end_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" /></el-form-item></el-col>
+        </el-row>
+
+        <div class="auction-form-section-title">客户与供应商</div>
+        <el-row :gutter="20" class="auction-form-grid">
+          <el-col :span="12">
+            <el-form-item label="客户">
+              <el-select v-model="form.customer_user_id" clearable filterable placeholder="选择客户">
+                <el-option v-for="user in customers" :key="user.id" :label="customerOptionLabel(user)" :value="user.id" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="供应商">
+              <el-select v-model="form.provider_id" clearable placeholder="选择供应商">
+                <el-option v-for="provider in providers" :key="provider.id" :label="provider.display_name || provider.name" :value="provider.id" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="20" class="auction-form-grid">
+          <el-col :span="12">
+            <el-form-item label="交易状态">
+              <el-tag>{{ form.status || '待开拍' }}</el-tag>
+            </el-form-item>
+          </el-col>
+          <el-col :span="24"><el-form-item label="内部备注"><el-input v-model="form.note" type="textarea" :rows="2" /></el-form-item></el-col>
+        </el-row>
+      </el-form>
+      <template #footer><el-button @click="dialog = false">取消</el-button><el-button type="primary" @click="save">保存</el-button></template>
+    </el-dialog>
+
+    <el-drawer
+      v-model="transitionDialog"
+      title="登记状态"
+      size="min(480px, 94vw)"
+      :close-on-click-modal="!transitionSaving"
+      :close-on-press-escape="!transitionSaving"
+    >
+      <div class="transition-current-status">当前状态：{{ transitionRow?.status || '—' }}</div>
+      <el-descriptions
+        v-if="transitionRow"
+        title="交易信息"
+        :column="1"
+        border
+        size="small"
+        :label-width="92"
+        class="transition-deal-summary"
+      >
+        <el-descriptions-item label="交易号">{{ transitionRow.deal_no || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="标的名称">{{ transitionRow.title || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="挂牌渠道">{{ platformLabel(transitionRow) }}</el-descriptions-item>
+        <el-descriptions-item label="挂牌编号">{{ transitionRow.source_auction_id || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="卡型 / DCU">
+          {{ transitionRow.card_model || '—' }} / {{ transitionRow.dcu_amount ?? '—' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="客户">
+          {{ transitionRow.customer_name_snapshot || customerLabel(transitionRow.customer) }}
+        </el-descriptions-item>
+        <el-descriptions-item label="供应商">
+          {{ transitionRow.provider_name_snapshot || transitionRow.provider?.display_name || transitionRow.provider?.name || '未指派' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="起拍价 / 保证金">
+          {{ transitionRow.start_price ?? '—' }} / {{ transitionRow.deposit ?? '—' }}
+        </el-descriptions-item>
+      </el-descriptions>
+      <el-form label-position="top">
+        <el-form-item label="目标状态" required>
+          <el-select v-model="transitionTarget" placeholder="请选择目标状态" @change="onTransitionTargetChange">
+            <el-option
+              v-for="status in allowedTransitionStatuses"
+              :key="status"
+              :label="status"
+              :value="status"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="transitionTarget === '已成交'" label="成交价" required>
+          <el-input v-model="transitionFields.deal_price" inputmode="decimal" />
+        </el-form-item>
+        <el-form-item v-if="transitionTarget === '已成交'" label="成交时间" required>
+          <el-date-picker v-model="transitionFields.deal_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" />
+        </el-form-item>
+        <el-form-item v-if="transitionTarget === '已成交'" label="客户账号" required>
+          <el-select v-model="transitionFields.customer_user_id" clearable filterable placeholder="选择客户账号">
+            <el-option v-for="user in customers" :key="user.id" :label="customerOptionLabel(user)" :value="user.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="transitionTarget === '已成交'" label="供应商" required>
+          <el-select v-model="transitionFields.provider_id" clearable placeholder="选择供应商">
+            <el-option v-for="provider in providers" :key="provider.id" :label="provider.display_name || provider.name" :value="provider.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="transitionTarget === '已付款'" label="付款金额" required>
+          <el-input v-model="transitionFields.payment_amount" inputmode="decimal" />
+        </el-form-item>
+        <el-form-item v-if="transitionTarget === '已付款'" label="付款时间" required>
+          <el-date-picker v-model="transitionFields.paid_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" />
+        </el-form-item>
+        <el-form-item v-if="transitionTarget === '已交付' && !transitionRow?.provider_id" label="供应商" required>
+          <el-select v-model="transitionFields.provider_id" clearable placeholder="选择供应商">
+            <el-option v-for="provider in providers" :key="provider.id" :label="provider.display_name || provider.name" :value="provider.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="transitionTarget === '已交付'" label="交付 DCU" required>
+          <el-input v-model="transitionFields.delivered_dcu" inputmode="decimal" />
+        </el-form-item>
+        <el-form-item v-if="transitionTarget === '使用中'" label="开始使用时间" required>
+          <el-date-picker v-model="transitionFields.started_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" />
+        </el-form-item>
+        <el-form-item v-if="['流拍', '已取消', '已退款', '争议'].includes(transitionTarget)" label="处理原因" required>
+          <el-input v-model="transitionRemark" type="textarea" :rows="3" placeholder="请填写处理原因" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="transitionSaving" @click="transitionDialog = false">取消</el-button>
+        <el-button type="primary" :loading="transitionSaving" @click="submitTransition">确认登记</el-button>
+      </template>
+    </el-drawer>
+
+    <el-drawer v-model="detail" title="拍卖交易详情" size="min(900px, 94vw)">
+      <template v-if="detail">
+        <el-descriptions :column="2" border>
+          <el-descriptions-item label="交易号">{{ detail.deal_no }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ detail.status }}</el-descriptions-item>
+          <el-descriptions-item label="标的">{{ detail.title }}</el-descriptions-item>
+          <el-descriptions-item label="客户">{{ detail.customer_name_snapshot || '未指派' }}</el-descriptions-item>
+          <el-descriptions-item label="挂牌渠道">{{ platformLabel(detail) }}</el-descriptions-item>
+          <el-descriptions-item label="挂牌编号">{{ detail.source_auction_id || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="拍卖链接">
+            <a v-if="detail.source_url" :href="detail.source_url" target="_blank" rel="noopener noreferrer">打开拍卖页面</a>
+            <span v-else>—</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="卡型 / DCU">{{ detail.card_model || '—' }} / {{ detail.dcu_amount ?? '—' }}</el-descriptions-item>
+          <el-descriptions-item label="起拍价 / 保证金">{{ detail.start_price ?? '—' }} / {{ detail.deposit ?? '—' }}</el-descriptions-item>
+          <el-descriptions-item label="开拍时间">{{ fmt(detail.auction_start_at) }}</el-descriptions-item>
+          <el-descriptions-item label="结束时间">{{ fmt(detail.auction_end_at) }}</el-descriptions-item>
+          <el-descriptions-item label="成交价 / 成交时间">{{ detail.deal_price ?? '—' }} / {{ fmt(detail.deal_at) }}</el-descriptions-item>
+          <el-descriptions-item label="付款金额 / 付款时间">{{ detail.payment_amount ?? '—' }} / {{ fmt(detail.paid_at) }}</el-descriptions-item>
+          <el-descriptions-item label="供应商">{{ detail.provider_name_snapshot || detail.provider?.display_name || detail.provider?.name || '未指派' }}</el-descriptions-item>
+          <el-descriptions-item label="交付 DCU / 开始使用">{{ detail.delivered_dcu ?? '—' }} / {{ fmt(detail.started_at) }}</el-descriptions-item>
+          <el-descriptions-item label="更新时间">{{ fmt(detail.updated_at) }}</el-descriptions-item>
+        </el-descriptions>
+        <h3 class="section-title">附件</h3>
+        <el-empty v-if="!detail.attachments?.length" description="暂无附件" />
+        <el-table v-else :data="detail.attachments" size="small">
+          <el-table-column prop="file_name" label="文件名" min-width="180" />
+          <el-table-column prop="type" label="类型" width="120" />
+          <el-table-column label="客户可见" width="100">
+            <template #default="{ row }">{{ row.customer_visible ? '是' : '否' }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="90">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="downloadAttachment(detail.id, row)">下载</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <input ref="attachmentInput" type="file" hidden @change="uploadAttachment" />
+        <el-button class="attachment-upload" @click="attachmentInput?.click()">上传附件</el-button>
+        <h3 class="section-title">状态时间线</h3>
+        <el-timeline>
+          <el-timeline-item v-for="event in detail.events || []" :key="event.id" :timestamp="fmt(event.occurred_at)">
+            {{ event.event_type === 'correction' ? '更正：' : '' }}
+            {{ event.from_status || '新建' }} → {{ event.to_status }}
+            · {{ event.operator?.name || '运营' }} · {{ event.remark || '—' }}
+          </el-timeline-item>
+        </el-timeline>
+      </template>
+    </el-drawer>
+  </div>
+</template>
+
+<style scoped>
+.auction-page { display: grid; gap: 16px; }
+.auction-page .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 0; }
+.auction-toolbar { display: flex; flex-wrap: wrap; gap: 10px; }
+.auction-toolbar .auction-filter-select { width: 220px; flex: 0 0 220px; }
+.auction-toolbar .el-input { width: 240px; }
+.auction-deals-table :deep(.el-table__cell) { padding: 6px 0; }
+.auction-deals-table :deep(.cell) { white-space: nowrap; }
+.auction-form-section-title { margin: 4px 0 14px; padding-left: 10px; border-left: 3px solid var(--el-color-primary); color: var(--el-text-color-primary); font-size: 15px; font-weight: 600; }
+.auction-form-section-title:not(:first-child) { margin-top: 20px; }
+.auction-form-grid :deep(.el-select), .auction-form-grid :deep(.el-input-number), .auction-form-grid :deep(.el-date-editor) { width: 100%; }
+.auction-form-grid :deep(.el-form-item) { margin-bottom: 16px; }
+.transition-current-status { margin-bottom: 18px; color: var(--el-text-color-secondary); }
+.transition-deal-summary { margin-bottom: 22px; }
+.transition-deal-summary :deep(.el-descriptions__content) { overflow-wrap: anywhere; }
+.transition-current-status + .el-form :deep(.el-select) { width: 100%; }
+.section-title { margin: 24px 0 16px; font-size: 15px; }
+.attachment-upload { margin-top: 12px; }
+@media (max-width: 700px) {
+  .auction-form-grid > .el-col { max-width: 100%; flex: 0 0 100%; }
+}
+</style>

@@ -9,7 +9,7 @@ import authRoutes from './routes/auth.js';
 import customerRoutes from './routes/customer.js';
 import adminRoutes from './routes/admin.js';
 import frdRoutes from './routes/frd.js';
-import listingsPublicRoutes from './routes/listings-public.js';
+import auctionRoutes from './routes/auction.js';
 
 const app = express();
 app.set('etag', false);
@@ -32,7 +32,7 @@ app.use('/api', authRoutes);
 app.use('/api/customer', customerRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/frd', frdRoutes);
-app.use('/api/public', listingsPublicRoutes);
+app.use('/api/auction', auctionRoutes);
 
 app.use(errorHandler);
 
@@ -323,6 +323,24 @@ async function start() {
   await pruneDuplicateUserPhoneIndexes();
   // 先补已有表缺列，再 sync：否则会按模型建含新列的 UNIQUE，而列尚不存在
   await ensureFrdColumns();
+  await ensureColumn(
+    'auction_deals',
+    'started_at',
+    '`started_at` DATETIME NULL',
+  );
+  await ensureColumn(
+    'auction_deals',
+    'listing_platform_id',
+    '`listing_platform_id` INT UNSIGNED NULL',
+  );
+  await ensureModifyColumn(
+    'auction_deals',
+    'customer_user_id',
+    '`customer_user_id` INT UNSIGNED NULL',
+  );
+  await ensureColumn('auction_deals', 'cancelled_at', '`cancelled_at` DATETIME NULL');
+  await ensureColumn('auction_deals', 'refunded_at', '`refunded_at` DATETIME NULL');
+  await ensureColumn('auction_deals', 'disputed_at', '`disputed_at` DATETIME NULL');
   // 默认不 alter：避免 FK/UNIQUE 无限叠加。需要改表时用 npm run db:sync 或 DB_SYNC_ALTER=1
   const alter = process.env.DB_SYNC_ALTER === '1';
   await sequelize.sync(alter ? { alter: true } : undefined);

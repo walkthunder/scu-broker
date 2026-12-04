@@ -62,7 +62,7 @@ const menuGroups = [
     title: '标的与挂牌',
     icon: PriceTag,
     items: [
-      { path: '/listings', label: '标的列表' },
+      { path: '/auction-deals', label: '拍卖交易' },
       { path: '/listing-platforms', label: '挂牌渠道' },
     ],
   },

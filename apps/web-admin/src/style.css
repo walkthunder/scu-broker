@@ -81,6 +81,10 @@ a {
   color: var(--cx-accent);
 }
 
+.el-drawer__header {
+  margin-bottom: 20px;
+}
+
 /* —— Shell —— */
 .admin-shell {
   min-height: 100vh;
@@ -261,6 +265,11 @@ a {
 
 .admin-menu .el-menu {
   background: transparent !important;
+}
+
+.admin-menu .el-collapse-transition-enter-active,
+.admin-menu .el-collapse-transition-leave-active {
+  transition: none !important;
 }
 
 .admin-menu .el-menu-item {

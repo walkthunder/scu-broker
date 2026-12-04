@@ -133,23 +133,23 @@ onMounted(load);
       <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <label class="text-xs text-slate-500">
           类型
-          <select v-model="form.kind" class="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm" @change="refreshPremium">
-            <option value="call">认购</option>
-            <option value="put">认沽</option>
-          </select>
+          <el-select v-model="form.kind" class="mt-1 w-full" @change="refreshPremium">
+            <el-option label="认购" value="call" />
+            <el-option label="认沽" value="put" />
+          </el-select>
         </label>
         <label class="text-xs text-slate-500">
           SKU
-          <select v-model.number="form.sku_id" class="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm" @change="refreshPremium">
-            <option v-for="s in skus" :key="s.id" :value="s.id">{{ s.name }}</option>
-          </select>
+          <el-select v-model="form.sku_id" class="mt-1 w-full" @change="refreshPremium">
+            <el-option v-for="s in skus" :key="s.id" :label="s.name" :value="s.id" />
+          </el-select>
         </label>
         <label class="text-xs text-slate-500">
           区域
-          <select v-model="form.region" class="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm" @change="refreshPremium">
-            <option v-for="reg in regions" :key="reg.code" :value="reg.code">{{ reg.name || reg.code }}</option>
-            <option v-if="!regions.length" value="shanghai">上海</option>
-          </select>
+          <el-select v-model="form.region" class="mt-1 w-full" @change="refreshPremium">
+            <el-option v-for="reg in regions" :key="reg.code" :label="reg.name || reg.code" :value="reg.code" />
+            <el-option v-if="!regions.length" label="上海" value="shanghai" />
+          </el-select>
         </label>
         <label class="text-xs text-slate-500">
           行权价

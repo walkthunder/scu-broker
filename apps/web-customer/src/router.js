@@ -16,16 +16,22 @@ import Account from './views/Account.vue';
 import Console from './views/Console.vue';
 import SpotTrade from './views/SpotTrade.vue';
 import Rights from './views/Rights.vue';
+import AuctionDeals from './views/AuctionDeals.vue';
+import AuctionDealDetail from './views/AuctionDealDetail.vue';
+import Listings from './views/Listings.vue';
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/', name: 'prices', component: Prices },
+    { path: '/listings', name: 'listings', component: Listings, meta: { auth: true } },
     { path: '/sku/:id', name: 'sku-detail', component: SkuDetail },
     { path: '/login', name: 'login', component: Login },
     { path: '/rfq', name: 'rfq', component: RfqForm, meta: { auth: true } },
     { path: '/rfq/success', name: 'rfq-success', component: RfqSuccess, meta: { auth: true } },
     { path: '/mine', name: 'mine', component: MyOrders, meta: { auth: true } },
+    { path: '/auction-deals', name: 'auction-deals', component: AuctionDeals, meta: { auth: true } },
+    { path: '/auction-deals/:id', name: 'auction-deal-detail', component: AuctionDealDetail, meta: { auth: true } },
     { path: '/account', name: 'account', component: Account, meta: { auth: true } },
     { path: '/console', name: 'console', component: Console, meta: { auth: true } },
     { path: '/spot', name: 'spot', component: SpotTrade, meta: { auth: true } },

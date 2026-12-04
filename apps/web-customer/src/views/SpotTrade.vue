@@ -282,22 +282,22 @@ onMounted(loadMeta);
         <div class="grid grid-cols-2 gap-3 text-sm">
           <label class="col-span-2">
             <span class="text-xs text-slate-500">标的</span>
-            <select v-model="form.sku_id" class="mt-1 w-full font-mono" @change="refreshBook">
-              <option v-for="s in skus" :key="s.id" :value="s.id">{{ s.name }}</option>
-            </select>
+            <el-select v-model="form.sku_id" class="mt-1 w-full" @change="refreshBook">
+              <el-option v-for="s in skus" :key="s.id" :label="s.name" :value="s.id" />
+            </el-select>
           </label>
           <label>
             <span class="text-xs text-slate-500">区域</span>
-            <select v-model="form.region" class="mt-1 w-full font-mono" @change="refreshBook">
-              <option v-for="r in regions" :key="r.code" :value="r.code">{{ r.name }}</option>
-            </select>
+            <el-select v-model="form.region" class="mt-1 w-full" @change="refreshBook">
+              <el-option v-for="r in regions" :key="r.code" :label="r.name" :value="r.code" />
+            </el-select>
           </label>
           <label>
             <span class="text-xs text-slate-500">类型</span>
-            <select v-model="form.order_type" class="mt-1 w-full font-mono">
-              <option value="limit">限价</option>
-              <option value="market">市价</option>
-            </select>
+            <el-select v-model="form.order_type" class="mt-1 w-full">
+              <el-option label="限价" value="limit" />
+              <el-option label="市价" value="market" />
+            </el-select>
           </label>
           <label>
             <span class="text-xs text-slate-500">价格</span>

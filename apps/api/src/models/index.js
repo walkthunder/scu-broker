@@ -1,5 +1,13 @@
 import { DataTypes } from 'sequelize';
 import { sequelize } from '../config/database.js';
+import {
+  AuctionDeal,
+  AuctionEvent,
+  AuctionAttachment,
+  AuctionUsage,
+  AuctionSettlement,
+} from './auction-models.js';
+export { AuctionDeal, AuctionEvent, AuctionAttachment, AuctionUsage, AuctionSettlement };
 
 export const User = sequelize.define(
   'User',
@@ -586,6 +594,22 @@ ListingChannel.belongsTo(Listing, { foreignKey: 'listing_id', as: 'listing' });
 ListingChannel.belongsTo(ListingPlatform, { foreignKey: 'platform_id', as: 'platform' });
 ListingPlatform.hasMany(ListingChannel, { foreignKey: 'platform_id', as: 'channels' });
 
+AuctionDeal.belongsTo(User, { foreignKey: 'customer_user_id', as: 'customer' });
+AuctionDeal.belongsTo(Supplier, { foreignKey: 'provider_id', as: 'provider' });
+AuctionDeal.belongsTo(ListingPlatform, { foreignKey: 'listing_platform_id', as: 'listing_platform' });
+AuctionDeal.belongsTo(User, { foreignKey: 'created_by', as: 'creator' });
+AuctionDeal.hasMany(AuctionEvent, { foreignKey: 'deal_id', as: 'events' });
+AuctionDeal.hasMany(AuctionAttachment, { foreignKey: 'deal_id', as: 'attachments' });
+AuctionDeal.hasMany(AuctionUsage, { foreignKey: 'deal_id', as: 'usages' });
+AuctionDeal.hasMany(AuctionSettlement, { foreignKey: 'deal_id', as: 'settlements' });
+AuctionEvent.belongsTo(AuctionDeal, { foreignKey: 'deal_id', as: 'deal' });
+AuctionEvent.belongsTo(User, { foreignKey: 'operator_id', as: 'operator' });
+AuctionEvent.hasMany(AuctionAttachment, { foreignKey: 'event_id', as: 'attachments' });
+AuctionAttachment.belongsTo(AuctionDeal, { foreignKey: 'deal_id', as: 'deal' });
+AuctionAttachment.belongsTo(AuctionEvent, { foreignKey: 'event_id', as: 'event' });
+AuctionUsage.belongsTo(AuctionDeal, { foreignKey: 'deal_id', as: 'deal' });
+AuctionSettlement.belongsTo(AuctionDeal, { foreignKey: 'deal_id', as: 'deal' });
+
 export const models = {
   User,
   Sku,
@@ -624,4 +648,9 @@ export const models = {
   ListingPlatform,
   Listing,
   ListingChannel,
+  AuctionDeal,
+  AuctionEvent,
+  AuctionAttachment,
+  AuctionUsage,
+  AuctionSettlement,
 };

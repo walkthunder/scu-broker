@@ -6,6 +6,7 @@
 |------|------|
 | **[docs/交付功能说明.md](docs/交付功能说明.md)** | **客户试用说明**（现网入口、账号、路径、边界） |
 | **[docs/产品设计与需求.md](docs/产品设计与需求.md)** | **唯一**设计目标与需求（含规则与验收细则） |
+| [docs/feature/changes/auction-trade-reconciliation/proposal.md](docs/feature/changes/auction-trade-reconciliation/proposal.md) | 拍卖交易查询与核销系统变更提案（待实施/验收；标的信息必填，订单信息在状态登记时填写） |
 | **[docs/测试说明.md](docs/测试说明.md)** | 三端页面接口覆盖矩阵、缺口与跑测方式 |
 | [deploy/README.md](deploy/README.md) | 生产部署、访问地址、脚本 |
 | [docs/TEAM_STANDARDS.md](docs/TEAM_STANDARDS.md) | 提交与扫描规范 |
@@ -94,6 +95,8 @@ cd apps/website && npm install && npm run dev
 - **后台**：价格引擎双人发布、挂单/RFQ、远期结算、权益、交割、CRM、风控作业  
 - **伙伴**：入驻、产能、渠道成交、凭证  
 - **测试**：`npm test` / 页面接口矩阵见 [docs/测试说明.md](docs/测试说明.md)；沙盘 `npm run sandbox:forward`
+
+拍卖交易查询与核销正在按提案实施：客户侧 `/listings` 从拍卖交易读取所有未取消记录的公开标的字段；“我的交易”只显示指派给当前账号的交易，交易详情与关联数据仍按账号授权。旧挂牌表和管理接口因仍供运营端使用而保留。后台新建交易要求填写完整标的信息，订单信息通过状态登记录入；初始状态固定为待开拍，登记“已成交”时必须落实客户与供应商，登记状态抽屉展示交易摘要供核对，列表展示最近一次状态修改时间；数值字段采用普通输入框。整体功能及客户视觉调整尚待验收，范围与当前决策见 [OpenSpec 变更包](docs/feature/changes/auction-trade-reconciliation/proposal.md)。
 
 ## 功能测试
 
