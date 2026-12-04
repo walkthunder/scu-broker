@@ -121,7 +121,7 @@ function logout() {
                 :aria-expanded="expandedGroups.has(group.title)" @click="toggleGroup(group.title)">
                 <svg class="customer-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="iconPaths[group.icon]" /></svg>
                 <span class="customer-nav-label">{{ group.title }}</span>
-                <svg class="customer-nav-arrow" :class="{ expanded: expandedGroups.has(group.title) }" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4-4-4" /></svg>
+                <svg class="customer-nav-arrow" :class="{ expanded: expandedGroups.has(group.title) }" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
               </button>
               <div v-show="expandedGroups.has(group.title)" class="customer-nav-submenu">
                 <router-link v-for="item in group.items" :key="item.to" :to="item.to"
