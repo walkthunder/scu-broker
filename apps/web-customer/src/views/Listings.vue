@@ -63,11 +63,27 @@ async function load() {
 }
 
 function money(value) {
-  return value == null ? '—' : `¥${Number(value).toLocaleString('zh-CN')}`;
+  return value == null
+    ? '—'
+    : `¥${Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`;
+}
+
+function quantity(value) {
+  return value == null
+    ? '—'
+    : Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 4 });
 }
 
 function date(value) {
-  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—';
+  return value
+    ? new Date(value).toLocaleString('zh-CN', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      })
+    : '—';
 }
 
 function platformLabel(deal) {
@@ -108,15 +124,20 @@ onMounted(load);
       <p v-else-if="error" class="listings-empty">{{ error }} <button class="btn-secondary" @click="load">重试</button></p>
       <div v-else class="table-scroll">
         <table class="data-table">
-          <thead><tr><th>挂牌机构 / 编号</th><th>标的与规格</th><th>竞价时间</th><th>起拍价 / 成交价</th><th>交易状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>挂牌机构</th><th>标的与规格</th><th>数量</th><th>开拍 / 结束</th><th>价格</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>
             <tr v-for="deal in rows" :key="deal.id">
               <td>{{ platformLabel(deal) }}<small>{{ deal.source_auction_id || deal.deal_no }}</small></td>
-              <td><strong>{{ deal.title }}</strong><small>{{ deal.card_model || '—' }}<template v-if="deal.dcu_amount"> · {{ deal.dcu_amount }} DCU</template></small></td>
+              <td><strong>{{ deal.title }}</strong><small>{{ deal.card_model || '—' }}</small></td>
+              <td>{{ quantity(deal.dcu_amount) }}<small>DCU</small></td>
               <td>{{ date(deal.auction_start_at) }}<small>至 {{ date(deal.auction_end_at) }}</small></td>
-              <td>{{ money(deal.deal_price ?? deal.start_price) }}<small>{{ deal.deal_price != null ? '成交价' : '起拍价' }}</small></td>
+              <td class="listing-price">
+                <strong>起拍 {{ money(deal.start_price) }}</strong>
+                <small v-if="deal.deal_price != null">成交 {{ money(deal.deal_price) }}<template v-if="deal.deal_at"> · {{ date(deal.deal_at) }}</template></small>
+                <small v-if="deal.deposit != null">保证金 {{ money(deal.deposit) }}</small>
+              </td>
               <td><span class="listing-tag">{{ deal.status }}</span></td>
-              <td><a v-if="safeUrl(deal.source_url)" :href="safeUrl(deal.source_url)" target="_blank" rel="noopener noreferrer">查看挂牌 ↗</a><span v-else>—</span></td>
+              <td><a v-if="safeUrl(deal.source_url)" :href="safeUrl(deal.source_url)" target="_blank" rel="noopener noreferrer">前往查看 ↗</a><span v-else>—</span></td>
             </tr>
           </tbody>
         </table>
@@ -135,13 +156,15 @@ onMounted(load);
 .listings-filters :deep(.el-select__wrapper) { height: 40px; min-height: 40px; }
 .listings-filters input { width: 240px; height: 40px; min-height: 40px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
 .listings-filters button { height: 40px; min-height: 40px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
-.data-table { width: 100%; min-width: 900px; border-collapse: collapse; }
+.data-table { width: 100%; min-width: 1040px; border-collapse: collapse; }
 .data-table thead { background: #f5f7fa; color: #667085; }
 .data-table th { padding: 10px 12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .data-table td { padding: 9px 12px; vertical-align: middle; line-height: 1.45; }
 .data-table tbody tr:nth-child(even) { background: #fafafa; }
 .data-table tbody tr:hover { background: #f3f6fb; }
 .data-table small { display: block; margin-top: 3px; color: #6b7280; font-size: 12px; line-height: 1.4; }
+.listing-price { min-width: 175px; }
+.listing-price strong { white-space: nowrap; }
 .listing-tag { display: inline-block; border: 1px solid #c0d2fe; background: #eff4ff; color: #2563eb; padding: 4px 10px; border-radius: 4px; white-space: nowrap; }
 .listings-empty { text-align: center; padding: 36px 12px; color: #6b7280; }
 .data-table a { color: #2563eb; white-space: nowrap; }
