@@ -124,13 +124,12 @@ onMounted(load);
       <p v-else-if="error" class="listings-empty">{{ error }} <button class="btn-secondary" @click="load">重试</button></p>
       <div v-else class="table-scroll">
         <table class="data-table">
-          <thead><tr><th>挂牌机构</th><th>标的与规格</th><th>数量</th><th>开拍 / 结束</th><th>价格</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>挂牌机构</th><th>标的与竞价信息</th><th>数量</th><th>开拍 / 结束</th><th>价格</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>
             <tr v-for="deal in rows" :key="deal.id">
               <td>{{ platformLabel(deal) }}<small>{{ deal.source_auction_id || deal.deal_no }}</small></td>
               <td>
                 <strong>{{ deal.title }}</strong>
-                <small>{{ deal.card_model || '—' }}</small>
                 <small v-if="deal.auction_method || deal.usage_period_months">
                   {{ [deal.auction_method, deal.usage_period_months ? `使用期 ${deal.usage_period_months} 个月` : ''].filter(Boolean).join(' · ') }}
                 </small>

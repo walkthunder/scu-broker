@@ -81,7 +81,6 @@ async function openEdit(row) {
       auction_start_at: latest.auction_start_at || '',
       auction_end_at: latest.auction_end_at || '',
     });
-    delete form.card_model;
     dialog.value = true;
   } catch (error) {
     ElMessage.error(error.message || '加载交易详情失败');
@@ -149,7 +148,6 @@ async function save() {
   try {
     const isEdit = !!form.id;
     const body = { ...form };
-    delete body.card_model;
     delete body.deal_price;
     delete body.deal_at;
     delete body.payment_amount;

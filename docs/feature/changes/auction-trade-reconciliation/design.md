@@ -85,7 +85,7 @@
 **C1 拍卖标的**
 
 - 顶部三个页签：即将开拍 / 竞价中 / 已结束；
-- 标的列表：挂牌机构及编号、标的名称、历史卡型（有值时）、竞价方式、使用期（月）、DCU、起拍价、开拍时间、当前状态；
+- 标的列表：挂牌机构及编号、标的名称、竞价方式、使用期（月）、DCU、起拍价、开拍时间、当前状态；不存储或展示卡型。
 - 点击进入标的详情：拍卖信息、来源链接（跳转京东/阿里）、公告附件、状态；
 - 拍卖前、拍卖中、拍卖后的查询入口都在这里。
 - 运营保存后所有未取消交易的公开标的字段均可见，不按客户归属过滤；取消标的不展示，不显示内部备注、内部附件和操作审计。
@@ -187,7 +187,7 @@
 |---|---|---|
 | `auction_customer` | id, name, credit_code, contact, phone, status | 客户企业 |
 | `auction_provider` | id, name, contact, settlement_price, status | 上游算力商 |
-| `auction_deal` | id, deal_no, customer_id, provider_id, source, source_auction_id, source_url, title, card_model, dcu_amount, start_price, deposit, auction_start_at, auction_end_at, deal_price, deal_at, delivered_dcu, used_dcu, written_off_dcu, settlement_amount, status, version, created_by, updated_at | 一张交易单贯穿全场 |
+| `auction_deal` | id, deal_no, customer_id, provider_id, source, source_auction_id, source_url, title, dcu_amount, start_price, deposit, auction_start_at, auction_end_at, deal_price, deal_at, delivered_dcu, used_dcu, written_off_dcu, settlement_amount, status, version, created_by, updated_at | 一张交易单贯穿全场；不存储卡型 |
 | `auction_event` | id, deal_id, from_status, to_status, event_type, occurred_at, remark, operator, created_at | 状态事件，只增不改 |
 | `auction_attachment` | id, deal_id, event_id, type, file_name, object_key, content_hash, uploaded_by | 成交书、付款凭证、合同、交付单 |
 | `auction_usage` | id, deal_id, period, provider_dcu, platform_dcu, diff_rate, status | P2 用量与核对 |

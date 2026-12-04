@@ -54,7 +54,7 @@ async function download(attachment) {
         <div>
           <p class="auction-eyebrow">{{ deal.deal_no }}</p>
           <h1 class="page-title">{{ deal.title }}</h1>
-          <p class="page-desc">{{ deal.card_model || '算力标的' }} · {{ deal.dcu_amount || '—' }} DCU</p>
+          <p class="page-desc">{{ deal.dcu_amount || '—' }} DCU</p>
         </div>
         <span class="auction-status">{{ deal.status }}</span>
       </header>

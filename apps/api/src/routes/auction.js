@@ -7,7 +7,6 @@ import {
   AuctionSettlement,
   AuctionUsage,
   ListingPlatform,
-  Sku,
   Supplier,
   User,
 } from '../models/index.js';
@@ -127,7 +126,6 @@ function pickDealFields(body) {
     'source_auction_id',
     'source_url',
     'title',
-    'card_model',
     'auction_method',
     'usage_period_months',
     'dcu_amount',
@@ -231,11 +229,6 @@ function validateListingRequiredFields(data) {
   }
 }
 
-async function validateActiveSku(name) {
-  const sku = await Sku.findOne({ where: { name, status: 'active' } });
-  if (!sku) throw new AppError('请选择有效的 SKU');
-}
-
 async function validateCustomerUser(userId) {
   const user = await User.findOne({
     where: { id: userId, role: 'customer', blacklisted: false },
@@ -297,7 +290,6 @@ router.get('/listings', authRequired, requireRoles('customer'), async (req, res,
         'source_auction_id',
         'source_url',
         'title',
-        'card_model',
         'auction_method',
         'usage_period_months',
         'dcu_amount',
@@ -324,7 +316,6 @@ router.get('/listings', authRequired, requireRoles('customer'), async (req, res,
         source_auction_id: row.source_auction_id,
         source_url: row.source_url,
         title: row.title,
-        card_model: row.card_model,
         auction_method: row.auction_method,
         usage_period_months: row.usage_period_months,
         dcu_amount: row.dcu_amount,
@@ -447,7 +438,6 @@ router.post('/deals', ...staff, async (req, res, next) => {
     data.auction_start_at = validateDate(data.auction_start_at, '开拍时间');
     data.auction_end_at = validateDate(data.auction_end_at, '结束时间');
     validateListingRequiredFields(data);
-    if (data.card_model) await validateActiveSku(data.card_model);
     const customerUser = data.customer_user_id ? await validateCustomerUser(data.customer_user_id) : null;
     if (data.provider_id) {
       const provider = await Supplier.findByPk(data.provider_id);
@@ -502,7 +492,6 @@ router.put('/deals/:id', ...staff, async (req, res, next) => {
     if ('auction_end_at' in data) data.auction_end_at = validateDate(data.auction_end_at, '结束时间');
     const mergedListingData = { ...deal.toJSON(), ...data };
     validateListingRequiredFields(mergedListingData);
-    if ('card_model' in data && data.card_model) await validateActiveSku(data.card_model);
     if ('customer_user_id' in data) {
       const customerUser = data.customer_user_id ? await validateCustomerUser(data.customer_user_id) : null;
       data.customer_name_snapshot = customerUser

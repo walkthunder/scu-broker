@@ -13,7 +13,6 @@ export const AuctionDeal = sequelize.define(
     source_auction_id: { type: DataTypes.STRING(100), allowNull: true },
     source_url: { type: DataTypes.STRING(1000), allowNull: true },
     title: { type: DataTypes.STRING(255), allowNull: false },
-    card_model: { type: DataTypes.STRING(100), allowNull: true },
     auction_method: { type: DataTypes.ENUM('总价拍卖', '单价拍卖'), allowNull: true },
     usage_period_months: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
     dcu_amount: { type: DataTypes.DECIMAL(14, 4), allowNull: true },

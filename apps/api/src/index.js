@@ -129,6 +129,27 @@ async function ensureColumn(table, column, addSql) {
   }
 }
 
+async function dropColumnIfExists(table, column) {
+  const [rows] = await sequelize.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+    { replacements: [table, column] },
+  );
+  if (!rows?.length) return;
+
+  try {
+    await sequelize.query(`ALTER TABLE \`${table}\` DROP COLUMN \`${column}\``);
+    console.log(`[schema] dropped ${table}.${column}`);
+  } catch (error) {
+    const [remaining] = await sequelize.query(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+      { replacements: [table, column] },
+    );
+    if (remaining?.length) throw error;
+  }
+}
+
 async function ensureModifyColumn(table, column, modifySql) {
   try {
     await sequelize.query(`ALTER TABLE \`${table}\` MODIFY COLUMN ${modifySql}`);
@@ -343,6 +364,7 @@ async function start() {
     'usage_period_months',
     '`usage_period_months` INT UNSIGNED NULL',
   );
+  await dropColumnIfExists('auction_deals', 'card_model');
   await ensureModifyColumn(
     'auction_deals',
     'customer_user_id',
