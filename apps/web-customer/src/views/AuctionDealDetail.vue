@@ -116,6 +116,7 @@ async function download(attachment) {
 <style scoped>
 .auction-customer-page { width: calc(100% - 64px); margin: 28px 32px; display: grid; gap: 16px; }
 .back-button { display: inline-flex; align-items: center; justify-self: start; gap: 8px; padding-left: 0; }
+.back-button:hover { color: var(--cx-accent); background: transparent; }
 .back-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .auction-eyebrow { margin: 0 0 8px; color: var(--cx-accent); font: 600 11px 'IBM Plex Mono', monospace; letter-spacing: .1em; }
 .detail-heading { padding: 22px; display: flex; justify-content: space-between; gap: 16px; }
