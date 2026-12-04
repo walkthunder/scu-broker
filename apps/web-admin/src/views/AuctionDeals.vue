@@ -181,10 +181,18 @@ async function downloadAttachment(dealId, attachment) {
   }
 }
 
-async function transition(row) {
-  const allowed = row.status === '争议'
+function getAllowedTransitions(row) {
+  return row.status === '争议'
     ? [row.dispute_from_status, '已退款'].filter(Boolean)
     : statusTransitions[row.status] || [];
+}
+
+function canTransition(row) {
+  return getAllowedTransitions(row).length > 0;
+}
+
+async function transition(row) {
+  const allowed = getAllowedTransitions(row);
   if (!allowed.length) return;
   transitionRow.value = row;
   allowedTransitionStatuses.value = allowed;
@@ -349,7 +357,9 @@ function fmt(value) {
         <template #default="{ row }">
           <el-button link type="primary" @click="showDetail(row)">详情</el-button>
           <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-          <el-button link type="warning" @click="transition(row)">登记状态</el-button>
+          <el-button v-if="canTransition(row)" link type="warning" @click="transition(row)">
+            登记状态
+          </el-button>
         </template>
       </el-table-column>
     </el-table>
