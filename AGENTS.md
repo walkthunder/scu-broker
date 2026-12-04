@@ -68,6 +68,18 @@ npm run build:comprix                            # 根路径部署变体
 - 跑测前置：`docker compose up -d mysql` → `npm run db:seed` → `FRD_SCHEDULER=0 npm run dev`（保持运行）→ `npm run test:functional`。
 - 页面接口覆盖矩阵与缺口见 `docs/测试说明.md`；新增页面接口应同步补 `cases/16-page-apis.js` 用例并更新矩阵。
 
+## 需求开发规范（OpenSpec）
+
+- 新增或变更产品需求时，统一在 `docs/feature/` 按 OpenSpec 的 spec-driven 结构维护；不要把新需求只写在代码、任务描述或零散文档中。
+- `docs/feature/specs/` 保存当前已生效的系统行为，按业务能力分目录，每个能力使用 `spec.md`；它是需求基线，描述系统**现在应该如何工作**。
+- `docs/feature/changes/<change-name>/` 保存一个尚未完成的需求变更。`change-name` 使用简洁、稳定、可读的 kebab-case 名称；每个变更至少包含：
+  - `proposal.md`：说明背景/动机、变更范围、目标及非目标、影响的业务能力。
+  - `specs/<capability>/spec.md`：只写该变更对对应能力的规范增量，使用 `## ADDED|MODIFIED|REMOVED Requirements` 及 `### Requirement:`、`#### Scenario:` 描述可验证行为；不受影响的需求不要重复复制。
+  - `tasks.md`：按可独立验证的实现步骤列出任务，完成后勾选；涉及设计决策或重要权衡时增加 `design.md`。
+- 开发流程：先阅读相关现行 `specs/` 和 `docs/产品设计与需求.md`，创建并评审变更提案及规范增量，再实施代码与测试；不要在需求意图未明确时自行改变资金、价格、权限或结算规则。
+- 实现完成后核对规范增量、测试和文档；将已落地的增量合并更新到 `docs/feature/specs/` 对应能力的现行 `spec.md`，确认 `tasks.md` 全部完成，再把整个变更目录移入 `docs/feature/changes/archive/` 留作审计记录。未完成或未验收的变更不得归档。
+- 业务/API/架构变更仍须遵守本文档的文档同步要求；OpenSpec 需求文件不能替代 `docs/产品设计与需求.md`、根 README 或测试覆盖矩阵的必要更新。
+
 ## Git 规范（docs/TEAM_STANDARDS.md）
 
 - Commit：`<type>(<scope>): <subject>`，body 必须带 `Task: <任务 ID>`（未完成加 `[WIP]`）；type 取 feat/fix/docs/style/refactor/perf/test/chore/revert。
