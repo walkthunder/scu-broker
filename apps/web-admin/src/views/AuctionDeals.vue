@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
+import { Delete } from '@element-plus/icons-vue';
 import { api } from '../api';
 
 const rows = ref([]);
@@ -18,6 +19,8 @@ const transitionRemark = ref('');
 const transitionSaving = ref(false);
 const transitionFields = reactive({});
 const attachmentInput = ref(null);
+const contractInput = ref(null);
+const contractFile = ref(null);
 const filter = reactive({ status: '', listing_platform_id: '', customer_user_id: '', from: '', to: '', keyword: '' });
 const form = reactive({});
 const statusTransitions = {
@@ -226,12 +229,16 @@ async function transition(row) {
   allowedTransitionStatuses.value = allowed;
   transitionTarget.value = '';
   transitionRemark.value = '';
+  contractFile.value = null;
+  if (contractInput.value) contractInput.value.value = '';
   Object.keys(transitionFields).forEach((key) => delete transitionFields[key]);
   transitionDialog.value = true;
 }
 
 function onTransitionTargetChange(target) {
   Object.keys(transitionFields).forEach((key) => delete transitionFields[key]);
+  contractFile.value = null;
+  if (contractInput.value) contractInput.value.value = '';
   const defaults = {
     已成交: {
       deal_price: transitionRow.value?.deal_price ?? null,
@@ -250,6 +257,23 @@ function onTransitionTargetChange(target) {
     使用中: { started_at: '' },
   };
   Object.assign(transitionFields, defaults[target] || {});
+}
+
+function selectContractFile(event) {
+  const file = event.target.files?.[0] || null;
+  event.target.value = '';
+  if (!file) return;
+  contractFile.value = null;
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  if (!['doc', 'docx', 'pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension)) {
+    ElMessage.warning('仅支持 Word、PDF、JPG、PNG、GIF 或 WebP 文件');
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    ElMessage.warning('客户合同不能超过 10 MB');
+    return;
+  }
+  contractFile.value = file;
 }
 
 async function submitTransition() {
@@ -307,6 +331,12 @@ async function submitTransition() {
   }
   transitionSaving.value = true;
   try {
+    let uploadedContract = null;
+    if (target === '已成交' && contractFile.value) {
+      const uploadBody = new FormData();
+      uploadBody.append('file', contractFile.value);
+      uploadedContract = (await api('/uploads', { method: 'POST', body: uploadBody })).data;
+    }
     const result = await api(`/auction/deals/${row.id}/transition`, {
       method: 'POST',
       body: {
@@ -316,12 +346,14 @@ async function submitTransition() {
         remark,
         customer_visible: !!remark,
         customer_visible_remark: remark,
+        ...(uploadedContract ? { customer_contract: uploadedContract } : {}),
       },
     });
     if (result.data) {
       rows.value = rows.value.map((item) => item.id === result.data.id ? { ...item, ...result.data } : item);
     }
     transitionDialog.value = false;
+    contractFile.value = null;
     ElMessage.success('状态已更新');
     await load();
   } catch (error) {
@@ -338,6 +370,10 @@ function customerLabel(user) {
 
 function hasDealPrice(deal) {
   return deal?.deal_price !== null && deal?.deal_price !== undefined && deal?.deal_price !== '';
+}
+
+function attachmentTypeLabel(attachment) {
+  return attachment?.type === 'customer_contract' ? '客户合同' : attachment?.type || '附件';
 }
 
 function hasValue(value) {
@@ -571,7 +607,7 @@ function formatAmount(value) {
           {{ transitionRow.delivered_dcu }}
         </el-descriptions-item>
       </el-descriptions>
-      <el-form label-position="top">
+      <el-form class="transition-form-grid" label-position="top">
         <el-form-item label="目标状态" required>
           <el-select v-model="transitionTarget" placeholder="请选择目标状态" @change="onTransitionTargetChange">
             <el-option
@@ -599,6 +635,44 @@ function formatAmount(value) {
           <el-select v-model="transitionFields.provider_id" clearable placeholder="选择供应商">
             <el-option v-for="provider in providers" :key="provider.id" :label="provider.display_name || provider.name" :value="provider.id" />
           </el-select>
+        </el-form-item>
+        <el-form-item
+          v-if="transitionTarget === '已成交'"
+          class="contract-upload-form-item"
+          label="客户合同（支持 Word、PDF 和常见图片，最大 10 MB）"
+        >
+          <div class="contract-upload-control">
+            <input
+              ref="contractInput"
+              type="file"
+              hidden
+              accept=".doc,.docx,.pdf,.jpg,.jpeg,.png,.gif,.webp"
+              @change="selectContractFile"
+            />
+            <div class="contract-file-info">
+              <span v-if="contractFile" class="contract-file-name" :title="contractFile.name">{{ contractFile.name }}</span>
+              <span v-else class="contract-file-hint">未选择文件</span>
+              <el-button
+                v-if="contractFile"
+                class="contract-remove-button"
+                link
+                circle
+                :disabled="transitionSaving"
+                aria-label="删除已选合同"
+                title="删除已选合同"
+                @click="contractFile = null"
+              >
+                <el-icon><Delete /></el-icon>
+              </el-button>
+            </div>
+            <el-button
+              class="contract-select-button"
+              type="primary"
+              plain
+              :disabled="transitionSaving"
+              @click="contractInput?.click()"
+            >上传文件</el-button>
+          </div>
         </el-form-item>
         <el-form-item v-if="transitionTarget === '已付款'" label="付款金额" required>
           <el-input v-model="transitionFields.payment_amount" inputmode="decimal" :formatter="formatMoneyInput" :parser="parseMoneyInput">
@@ -659,7 +733,9 @@ function formatAmount(value) {
         <el-empty v-if="!detail.attachments?.length" description="暂无附件" />
         <el-table v-else :data="detail.attachments" size="small">
           <el-table-column prop="file_name" label="文件名" min-width="180" />
-          <el-table-column prop="type" label="类型" width="120" />
+          <el-table-column label="类型" width="120">
+            <template #default="{ row }">{{ attachmentTypeLabel(row) }}</template>
+          </el-table-column>
           <el-table-column label="客户可见" width="100">
             <template #default="{ row }">{{ row.customer_visible ? '是' : '否' }}</template>
           </el-table-column>
@@ -713,9 +789,24 @@ function formatAmount(value) {
 .transition-deal-summary :deep(.el-descriptions__label) { white-space: nowrap; }
 .transition-deal-summary :deep(.el-descriptions__content) { overflow-wrap: anywhere; }
 .transition-current-status + .el-form :deep(.el-select) { width: 100%; }
+.transition-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
+.transition-form-grid :deep(.el-form-item) { min-width: 0; margin-bottom: 16px; }
+.transition-form-grid :deep(.el-form-item__content), .transition-form-grid :deep(.el-select), .transition-form-grid :deep(.el-input), .transition-form-grid :deep(.el-date-editor) { width: 100%; min-width: 0; }
+.transition-form-grid :deep(.contract-upload-form-item) { grid-column: 1 / -1; }
+.contract-upload-control { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 56px; padding: 8px 10px 8px 16px; border: 1px solid var(--el-border-color); border-radius: 8px; background: var(--el-fill-color-lighter); transition: border-color .2s, background-color .2s; }
+.contract-upload-control:hover { border-color: var(--el-border-color-hover); background: var(--el-fill-color-light); }
+.contract-file-info { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.contract-file-name { overflow: hidden; max-width: min(460px, 52vw); color: var(--el-text-color-primary); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.contract-file-hint { color: var(--el-text-color-placeholder); font-size: 14px; }
+.contract-remove-button { flex: 0 0 auto; }
+.contract-select-button { flex: 0 0 auto; margin-left: auto; }
 .section-title { margin: 24px 0 16px; font-size: 15px; }
 .attachment-upload { margin-top: 12px; }
 @media (max-width: 700px) {
   .auction-form-grid > .el-col { max-width: 100%; flex: 0 0 100%; }
+  .transition-form-grid { grid-template-columns: minmax(0, 1fr); column-gap: 0; }
+  .transition-form-grid :deep(.contract-upload-form-item) { grid-column: auto; }
+  .contract-upload-control { gap: 10px; padding-left: 12px; }
+  .contract-file-name { max-width: calc(100vw - 210px); }
 }
 </style>

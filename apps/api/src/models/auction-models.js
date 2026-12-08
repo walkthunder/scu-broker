@@ -6,6 +6,7 @@ export const AuctionDeal = sequelize.define(
   {
     id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
     deal_no: { type: DataTypes.STRING(40), allowNull: false, unique: true },
+    customer_company_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
     customer_user_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
     provider_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
     listing_platform_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },

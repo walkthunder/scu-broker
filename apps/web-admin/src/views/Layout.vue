@@ -51,11 +51,18 @@ const menuGroups = [
     title: '现货运营',
     icon: Shop,
     items: [
-      { path: '/suppliers', label: '供应商管理' },
       { path: '/rfqs', label: '询价管理' },
       { path: '/orders', label: '订单管理' },
       { path: '/finance', label: '财务管理' },
       { path: '/crm', label: '销售 CRM' },
+    ],
+  },
+  {
+    title: '用户管理',
+    icon: UserFilled,
+    items: [
+      { path: '/user-management/customers', label: '客户管理' },
+      { path: '/user-management/suppliers', label: '供应商管理' },
     ],
   },
   {

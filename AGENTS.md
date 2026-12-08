@@ -48,17 +48,18 @@ npm run build:comprix                            # 根路径部署变体
 - **Schema 演进**：启动时用 `ensureColumn` / `ensureModifyColumn` 幂等补列/改列，再 `sequelize.sync()`（默认非 alter）。**不要**开 `alter: true`（会在 MySQL 上叠加索引导致 64 上限启动失败）；需要改表走 `npm run db:sync` 或 `DB_SYNC_ALTER=1`。
 - **鉴权**：JWT（`src/middleware/auth.js`），角色 `customer / broker / admin / partner`；客户登录支持邮箱或手机号 + 密码。
 - **资金两条线**：Ledger 管 FRD 衍生品可用/冻结；Payment 管 RFQ 订单应收应付。结算价以价格公告**双人复核**为准——改资金/价格相关逻辑前先读 `docs/产品设计与需求.md`。
-- **文件上传**：`multer`，落 `uploads/`，经 `/uploads` 静态服务。
+- **文件上传**：Multer 内存接收后由服务端上传到阿里云 OSS（`admin-prod-files` / `oss-cn-shanghai`）；开发环境写入 `dev/`，正式环境写入 `prod/`，可用 `OSS_UPLOAD_PREFIX` 显式指定。生产 ECS 使用 `ecs_ram_role` 实例 RAM 角色并自动刷新临时凭证；本地开发使用未跟踪 `.env` 中独立的低权限 RAM 用户凭证。长期凭证不能进入生产服务器配置、代码或前端。`/uploads` 代理读取新 OSS 文件并继续服务历史本地文件。
 
 ## 前端约定
 
 - 每端 `src/api.js` 封装请求；`src/views/` 页面；`src/router.js` 路由。
 - 生产构建靠环境变量定路径：`VITE_BASE`（页面 base）+ `VITE_API_BASE`（API 前缀）。生产部署前缀为 `/scu`，见 README「生产部署」一节。
 - web-admin / web-partner 本地 dev 时路径已带 base（`/admin/`、`/partner/`）。
+- 后台管理页标题行只放页面标题和主要操作按钮，主要操作按钮靠右；不在标题下添加解释性副标题。
 
 ## 环境与密钥
 
-- 后端配置全走 `apps/api/.env`（模板 `.env.example`）：DB_*、JWT_SECRET、SMTP_*、SMS_ENABLED、DEV_OTP、ADMIN_PHONE/PASSWORD、PUBLIC_PATH_PREFIX（子路径部署设 `/scu`）。
+- 后端配置全走 `apps/api/.env`（模板 `.env.example`）：DB_*、JWT_SECRET、SMTP_*、SMS_ENABLED、DEV_OTP、ADMIN_PHONE/PASSWORD、PUBLIC_PATH_PREFIX（子路径部署设 `/scu`）、OSS_BUCKET、OSS_REGION、OSS_UPLOAD_PREFIX、OSS_CREDENTIAL_MODE、OSS_ECS_ROLE_NAME、OSS_ACCESS_KEY_ID/SECRET（仅本地开发）。
 - **绝不提交真实密钥**；`.da/standards.json` 配了 secret 扫描模式，`da standards scan` 会硬拦 `.env`。
 - 未配 SMTP 时开发环境邮件验证码固定为 `DEV_OTP`（默认 `123456`）。
 

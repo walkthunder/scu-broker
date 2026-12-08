@@ -88,6 +88,14 @@ function platformLabel(deal) {
   return deal.listing_platform?.name || ({ jd: '京东拍卖', ali: '阿里拍卖', other: '其他平台' })[deal.source] || '—';
 }
 
+function customerLabel(deal) {
+  return deal.customer?.company_name || deal.customer?.name || deal.customer_name_snapshot || '—';
+}
+
+function providerLabel(deal) {
+  return deal.provider?.display_name || deal.provider?.name || deal.provider_name_snapshot || '—';
+}
+
 onMounted(load);
 </script>
 
@@ -126,6 +134,12 @@ onMounted(load);
         <el-table-column prop="title" label="标的" min-width="240" show-overflow-tooltip />
         <el-table-column label="挂牌渠道" width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ platformLabel(row) }}</template>
+        </el-table-column>
+        <el-table-column label="客户" width="180" show-overflow-tooltip>
+          <template #default="{ row }">{{ customerLabel(row) }}</template>
+        </el-table-column>
+        <el-table-column label="供应商" width="180" show-overflow-tooltip>
+          <template #default="{ row }">{{ providerLabel(row) }}</template>
         </el-table-column>
         <el-table-column prop="dcu_amount" label="DCU" width="120" />
         <el-table-column label="成交价" width="150">

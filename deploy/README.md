@@ -69,6 +69,16 @@ ossutil cp -rf apps/web-partner/dist/  oss://scu-broker-web/scu/partner/
 | MariaDB 库 `comprix` | 业务库；勿动同机其它库（如 `deployflow`） |
 | `/opt/scu-broker/apps/api/.env` | 生产密钥（权限 600，**不进 Git**） |
 
+### API 文件上传 OSS 配置
+
+订单/报价/拍卖附件及交割凭证由 API 服务端上传到 OSS Bucket `admin-prod-files`（华东 2 / 上海，地域标识 `oss-cn-shanghai`）。默认 `NODE_ENV=production` 写入 `prod/`，其他环境写入 `dev/`；可用 `OSS_UPLOAD_PREFIX=dev|prod` 显式覆盖。Docker Compose 本地开发已固定使用 `dev/`。
+
+生产 API 使用 ECS 实例 RAM 角色访问 OSS。为 ECS 创建并绑定实例 RAM 角色，授予其对 `admin-prod-files/prod/*` 上传、读取及失败清理所需的最小权限；角色名称可自动发现，也可通过 `OSS_ECS_ROLE_NAME` 指定。`deploy/setup-db-env.sh` 会将生产 API 配置为 `OSS_CREDENTIAL_MODE=ecs_ram_role`，阿里云 Credentials SDK 自动获取并刷新 STS 凭证，ECS `.env` 不再保存长期 OSS AccessKey。
+
+本地 API 不在 ECS 上，无法从 ECS 元数据服务获取实例角色。开发环境使用 `OSS_CREDENTIAL_MODE=static`，在未跟踪的 `apps/api/.env` 中配置独立、低权限的开发 RAM 用户凭证；本地 Docker Compose 会从该文件读取凭证并写入 `dev/` 前缀。不要复用生产凭证，也不要将密钥放入 GitHub 前端构建变量或提交到仓库。
+
+新文件从 `/uploads/...` 由 API 代理读取；部署前已经存放在 `/opt/scu-broker/uploads` 的文件仍由本地目录提供，不会自动迁移。
+
 ## 本目录脚本
 
 | 文件 | 作用 |

@@ -5,6 +5,7 @@ import Layout from './views/Layout.vue';
 import Dashboard from './views/Dashboard.vue';
 import Skus from './views/Skus.vue';
 import Suppliers from './views/Suppliers.vue';
+import CustomerManagement from './views/CustomerManagement.vue';
 import ReferencePrices from './views/ReferencePrices.vue';
 import Rfqs from './views/Rfqs.vue';
 import Orders from './views/Orders.vue';
@@ -34,7 +35,9 @@ const router = createRouter({
       children: [
         { path: '', component: Dashboard },
         { path: 'skus', component: Skus },
-        { path: 'suppliers', component: Suppliers },
+        { path: 'user-management/customers', component: CustomerManagement },
+        { path: 'user-management/suppliers', component: Suppliers },
+        { path: 'suppliers', redirect: '/user-management/suppliers' },
         { path: 'prices', component: ReferencePrices },
         { path: 'indices', component: Indices },
         { path: 'forwards', component: Forwards },

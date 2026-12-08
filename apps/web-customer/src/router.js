@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import { getToken } from './api';
+import { getToken, getUser } from './api';
 import RfqForm from './views/RfqForm.vue';
 import RfqSuccess from './views/RfqSuccess.vue';
 import MyOrders from './views/MyOrders.vue';
@@ -49,6 +49,12 @@ const router = createRouter({
 router.beforeEach((to) => {
   if (to.meta.auth && !getToken()) {
     return { name: 'login', query: { redirect: to.fullPath } };
+  }
+  if (
+    getUser()?.role === 'partner' &&
+    !['listings', 'auction-deals', 'auction-deal-detail'].includes(to.name)
+  ) {
+    return { name: 'listings' };
   }
   if (to.name === 'login' && getToken()) {
     return { path: typeof to.query.redirect === 'string' ? to.query.redirect : '/listings' };

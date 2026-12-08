@@ -11,13 +11,13 @@ import {
   User,
 } from '../models/index.js';
 import { authRequired, requireRoles } from '../middleware/auth.js';
-import { upload, publicUploadPath } from '../middleware/upload.js';
+import { upload } from '../middleware/upload.js';
 import { AppError, ok } from '../utils/errors.js';
 import { sequelize } from '../config/database.js';
 import { createHash } from 'node:crypto';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../config/index.js';
+import { deleteObject, getObjectStream, isOssObjectKey, uploadObject } from '../services/oss-storage.js';
 
 const router = Router();
 const staff = [authRequired, requireRoles('broker', 'admin')];
@@ -63,6 +63,23 @@ function isStaff(req) {
   return ['admin', 'broker'].includes(req.user.role);
 }
 
+function isSupplier(req) {
+  return req.user.role === 'partner';
+}
+
+function assertDealReadAccess(req) {
+  if (isStaff(req) || req.user.role === 'customer') return;
+  if (isSupplier(req) && req.user.supplier_id != null) return;
+  throw new AppError('无权限', 403, 'FORBIDDEN');
+}
+
+function dealOwnerWhere(req) {
+  assertDealReadAccess(req);
+  if (isStaff(req)) return {};
+  if (isSupplier(req)) return { provider_id: req.user.supplier_id };
+  return { customer_user_id: req.user.id };
+}
+
 function formatCustomerEvent(event) {
   const json = event.toJSON ? event.toJSON() : event;
   return {
@@ -81,7 +98,12 @@ function isCustomerTimelineEvent(event) {
 
 function assertDealAccess(req, deal) {
   if (!deal) throw new AppError('交易不存在', 404);
-  if (!isStaff(req) && Number(deal.customer_user_id) !== Number(req.user.id)) {
+  const isCustomerOwner = req.user.role === 'customer'
+    && Number(deal.customer_user_id) === Number(req.user.id);
+  const isSupplierOwner = isSupplier(req)
+    && req.user.supplier_id != null
+    && Number(deal.provider_id) === Number(req.user.supplier_id);
+  if (!isStaff(req) && !isCustomerOwner && !isSupplierOwner) {
     throw new AppError('交易不存在', 404);
   }
 }
@@ -98,8 +120,45 @@ function validateSourceUrl(value) {
   return url.toString();
 }
 
-function formatDeal(deal, { includePrivate = false } = {}) {
+function validateCustomerContract(value) {
+  if (!value || typeof value !== 'object') throw new AppError('客户合同上传信息无效');
+  const objectKey = String(value.object_key || '');
+  const fileName = path.posix.basename(String(value.file_name || '').replaceAll('\\', '/'));
+  const contentType = String(value.content_type || '').toLowerCase();
+  const extension = path.extname(fileName).toLowerCase();
+  const allowedMimeTypesByExtension = {
+    '.doc': ['application/msword', 'application/octet-stream'],
+    '.docx': ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/octet-stream'],
+    '.pdf': ['application/pdf', 'application/octet-stream'],
+    '.jpg': ['image/jpeg', 'application/octet-stream'],
+    '.jpeg': ['image/jpeg', 'application/octet-stream'],
+    '.png': ['image/png', 'application/octet-stream'],
+    '.gif': ['image/gif', 'application/octet-stream'],
+    '.webp': ['image/webp', 'application/octet-stream'],
+  };
+  if (
+    !isOssObjectKey(objectKey)
+    || !/^((dev|prod)\/auction\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-.+$/i.test(objectKey)
+    || !fileName
+    || fileName.length > 255
+    || !allowedMimeTypesByExtension[extension]?.includes(contentType)
+  ) {
+    throw new AppError('客户合同上传信息无效');
+  }
+  return { objectKey, fileName, contentType };
+}
+
+function formatDeal(deal, { includePrivate = false, supplierView = false } = {}) {
   const json = deal.toJSON();
+  delete json.customer_company_id;
+  if (supplierView) {
+    delete json.customer_user_id;
+    delete json.created_by;
+    if (json.customer) {
+      const { name, company_name: companyName } = json.customer;
+      json.customer = { name, company_name: companyName };
+    }
+  }
   if (!includePrivate) {
     delete json.note;
     json.events = (json.events || []).filter(isCustomerTimelineEvent).map(formatCustomerEvent);
@@ -248,8 +307,7 @@ async function validateListingPlatform(platformId) {
 }
 
 async function getAccessibleDeal(req, id, options = {}) {
-  const where = { id };
-  if (!isStaff(req)) where.customer_user_id = req.user.id;
+  const where = { id, ...dealOwnerWhere(req) };
   const deal = await AuctionDeal.findOne({ ...options, where, include: options.include || dealInclude });
   assertDealAccess(req, deal);
   return deal;
@@ -277,7 +335,7 @@ router.get('/admin/providers', ...staff, async (_req, res, next) => {
   }
 });
 
-router.get('/listings', authRequired, requireRoles('customer'), async (req, res, next) => {
+router.get('/listings', authRequired, async (req, res, next) => {
   try {
     const deals = await AuctionDeal.findAll({
       where: {
@@ -336,9 +394,7 @@ router.get('/listings', authRequired, requireRoles('customer'), async (req, res,
 
 router.get('/deals', authRequired, async (req, res, next) => {
   try {
-    const where = {};
-    if (!isStaff(req) && req.user.role !== 'customer') throw new AppError('无权限', 403, 'FORBIDDEN');
-    if (!isStaff(req)) where.customer_user_id = req.user.id;
+    const where = dealOwnerWhere(req);
     if (req.query.status) where.status = req.query.status;
     if (req.query.status && !Object.hasOwn(TRANSITIONS, req.query.status)) throw new AppError('交易状态无效');
     if (req.query.source && !['jd', 'ali', 'other'].includes(req.query.source)) {
@@ -388,7 +444,10 @@ router.get('/deals', authRequired, async (req, res, next) => {
       include: dealInclude,
       order: [['updated_at', 'DESC']],
     });
-    ok(res, deals.map((deal) => formatDeal(deal, { includePrivate: isStaff(req) })));
+    ok(res, deals.map((deal) => formatDeal(deal, {
+      includePrivate: isStaff(req),
+      supplierView: isSupplier(req),
+    })));
   } catch (error) {
     next(error);
   }
@@ -396,9 +455,12 @@ router.get('/deals', authRequired, async (req, res, next) => {
 
 router.get('/deals/:id', authRequired, async (req, res, next) => {
   try {
-    if (!isStaff(req) && req.user.role !== 'customer') throw new AppError('无权限', 403, 'FORBIDDEN');
+    assertDealReadAccess(req);
     const deal = await getAccessibleDeal(req, req.params.id, { include: dealDetailInclude });
-    ok(res, formatDeal(deal, { includePrivate: isStaff(req) }));
+    ok(res, formatDeal(deal, {
+      includePrivate: isStaff(req),
+      supplierView: isSupplier(req),
+    }));
   } catch (error) {
     next(error);
   }
@@ -406,7 +468,7 @@ router.get('/deals/:id', authRequired, async (req, res, next) => {
 
 router.get('/deals/:id/events', authRequired, async (req, res, next) => {
   try {
-    if (!isStaff(req) && req.user.role !== 'customer') throw new AppError('无权限', 403, 'FORBIDDEN');
+    assertDealReadAccess(req);
     const deal = await getAccessibleDeal(req, req.params.id);
     const events = await AuctionEvent.findAll({
       where: { deal_id: deal.id },
@@ -528,12 +590,17 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       remark,
       customer_visible_remark: publicRemark,
       customer_visible: customerVisible,
+      customer_contract: customerContract,
     } = req.body || {};
     if (version !== undefined && Number(version) !== deal.version) throw new AppError('交易已被其他运营更新，请刷新后重试', 409);
     const allowedTransitions = deal.status === '争议'
       ? [deal.dispute_from_status, '已退款'].filter(Boolean)
       : TRANSITIONS[deal.status] || [];
     if (!allowedTransitions.includes(toStatus)) throw new AppError('不允许的状态变更');
+    if (customerContract && toStatus !== '已成交') {
+      throw new AppError('客户合同只能随“已成交”状态登记');
+    }
+    const contractFile = customerContract ? validateCustomerContract(customerContract) : null;
     const fields = pickDealFields(req.body || {});
     validateAuctionMoneyRelationships({ ...deal.toJSON(), ...fields });
     const reasonRequired = ['流拍', '已取消', '已退款', '争议'].includes(toStatus);
@@ -601,7 +668,7 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
     }
     if (toStatus === '已退款') updateData.dispute_from_status = null;
     await deal.update(updateData, { transaction });
-    await AuctionEvent.create({
+    const event = await AuctionEvent.create({
       deal_id: deal.id,
       from_status: deal.status,
       to_status: toStatus,
@@ -612,6 +679,17 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       customer_visible: !!customerVisible,
       operator_id: req.user.id,
     }, { transaction });
+    if (contractFile) {
+      await AuctionAttachment.create({
+        deal_id: deal.id,
+        event_id: event.id,
+        type: 'customer_contract',
+        file_name: contractFile.fileName,
+        object_key: contractFile.objectKey,
+        customer_visible: false,
+        uploaded_by: req.user.id,
+      }, { transaction });
+    }
     await transaction.commit();
     const updated = await AuctionDeal.findByPk(deal.id, { include: dealDetailInclude });
     ok(res, formatDeal(updated, { includePrivate: true }));
@@ -656,39 +734,51 @@ router.post('/deals/:id/corrections', ...staff, async (req, res, next) => {
 });
 
 router.post('/deals/:id/attachments', ...staff, upload.single('file'), async (req, res, next) => {
+  let objectKey;
   try {
     if (!req.file) throw new AppError('请选择附件');
     const deal = await AuctionDeal.findByPk(req.params.id);
-    if (!deal) {
-      await fs.unlink(req.file.path).catch(() => {});
-      throw new AppError('交易不存在', 404);
-    }
-    const content = await fs.readFile(req.file.path);
+    if (!deal) throw new AppError('交易不存在', 404);
+    objectKey = await uploadObject(req.file, 'auction');
     const row = await AuctionAttachment.create({
       deal_id: deal.id,
       event_id: req.body.event_id || null,
       type: req.body.type || 'general',
       file_name: req.file.originalname,
-      object_key: path.basename(req.file.filename),
-      content_hash: createHash('sha256').update(content).digest('hex'),
+      object_key: objectKey,
+      content_hash: createHash('sha256').update(req.file.buffer).digest('hex'),
       customer_visible: req.body.customer_visible === 'true',
       uploaded_by: req.user.id,
     });
-    ok(res, { ...row.toJSON(), download_url: publicUploadPath(row.object_key) });
+    const prefix = config.publicPathPrefix || '';
+    ok(res, {
+      ...row.toJSON(),
+      download_url: `${prefix}/api/auction/deals/${deal.id}/attachments/${row.id}/download`,
+    });
   } catch (error) {
-    if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
+    if (objectKey) await deleteObject(objectKey).catch(() => {});
     next(error);
   }
 });
 
 router.get('/deals/:id/attachments/:attachmentId/download', authRequired, async (req, res, next) => {
   try {
-    if (!isStaff(req) && req.user.role !== 'customer') throw new AppError('无权限', 403, 'FORBIDDEN');
+    assertDealReadAccess(req);
     const deal = await getAccessibleDeal(req, req.params.id);
     const attachment = await AuctionAttachment.findOne({
       where: { id: req.params.attachmentId, deal_id: deal.id },
     });
     if (!attachment || (!isStaff(req) && !attachment.customer_visible)) throw new AppError('附件不存在', 404);
+    if (isOssObjectKey(attachment.object_key)) {
+      const { stream } = await getObjectStream(attachment.object_key);
+      res.attachment(attachment.file_name);
+      stream.on('error', (error) => {
+        if (res.headersSent) res.destroy(error);
+        else next(error);
+      });
+      stream.pipe(res);
+      return;
+    }
     const filePath = path.join(config.uploadDir, path.basename(attachment.object_key));
     res.download(filePath, attachment.file_name);
   } catch (error) {
@@ -869,9 +959,7 @@ router.post('/deals/:id/settlements/:settlementId/confirm', ...staff, async (req
 
 router.get('/export', authRequired, async (req, res, next) => {
   try {
-    const where = {};
-    if (!isStaff(req) && req.user.role !== 'customer') throw new AppError('无权限', 403, 'FORBIDDEN');
-    if (!isStaff(req)) where.customer_user_id = req.user.id;
+    const where = dealOwnerWhere(req);
     const rows = await AuctionDeal.findAll({ where, include: dealInclude, order: [['id', 'DESC']] });
     const columns = ['deal_no', 'title', 'customer_name_snapshot', 'source', 'dcu_amount', 'deal_price', 'status', 'updated_at'];
     const csv = [

@@ -27,10 +27,23 @@ export const User = sequelize.define(
       type: DataTypes.ENUM('friend', 'partner', 'sales', 'event', 'other'),
       allowNull: true,
     },
+    customer_company_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
     supplier_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
     blacklisted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   },
   { tableName: 'users' },
+);
+
+export const CustomerCompany = sequelize.define(
+  'CustomerCompany',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    name: { type: DataTypes.STRING(200), allowNull: false },
+    credit_code: { type: DataTypes.STRING(18), allowNull: true, unique: true },
+    contact_name: { type: DataTypes.STRING(100), allowNull: true },
+    contact_phone: { type: DataTypes.STRING(50), allowNull: true },
+  },
+  { tableName: 'customer_companies' },
 );
 
 export const Sku = sequelize.define(
@@ -68,6 +81,12 @@ export const Supplier = sequelize.define(
     skus: { type: DataTypes.STRING(500), allowNull: true },
     price_style: { type: DataTypes.STRING(50), allowNull: true },
     reliability: { type: DataTypes.STRING(50), allowNull: true },
+    settlement_unit_price: { type: DataTypes.DECIMAL(14, 4), allowNull: true },
+    status: {
+      type: DataTypes.ENUM('active', 'inactive'),
+      allowNull: false,
+      defaultValue: 'active',
+    },
     note: { type: DataTypes.TEXT, allowNull: true },
   },
   { tableName: 'suppliers' },
@@ -582,6 +601,8 @@ PartnerApplication.belongsTo(User, { foreignKey: 'reviewed_by', as: 'reviewer' }
 MtmStatement.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
 User.hasMany(MtmStatement, { foreignKey: 'user_id', as: 'mtm_statements' });
 
+CustomerCompany.hasMany(User, { foreignKey: 'customer_company_id', as: 'accounts' });
+User.belongsTo(CustomerCompany, { foreignKey: 'customer_company_id', as: 'customer_company' });
 User.belongsTo(Supplier, { foreignKey: 'supplier_id', as: 'supplier' });
 
 export { ListingPlatform, Listing, ListingChannel } from './listing-models.js';
@@ -612,6 +633,7 @@ AuctionSettlement.belongsTo(AuctionDeal, { foreignKey: 'deal_id', as: 'deal' });
 
 export const models = {
   User,
+  CustomerCompany,
   Sku,
   Supplier,
   ReferencePrice,

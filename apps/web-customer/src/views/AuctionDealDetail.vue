@@ -25,6 +25,20 @@ function latestStatusChangedAt() {
   return events[events.length - 1]?.occurred_at || deal.value?.updated_at || deal.value?.updatedAt;
 }
 
+function customerLabel() {
+  return deal.value?.customer?.company_name
+    || deal.value?.customer?.name
+    || deal.value?.customer_name_snapshot
+    || '—';
+}
+
+function providerLabel() {
+  return deal.value?.provider?.display_name
+    || deal.value?.provider?.name
+    || deal.value?.provider_name_snapshot
+    || '—';
+}
+
 async function download(attachment) {
   const token = localStorage.getItem('comprix_customer_token');
   const base = import.meta.env.VITE_API_BASE || '/api';
@@ -66,6 +80,8 @@ async function download(attachment) {
             <dl class="detail-fields">
               <div><dt>挂牌渠道</dt><dd>{{ deal.listing_platform?.name || ({ jd: '京东拍卖', ali: '阿里拍卖', other: '其他' })[deal.source] || '—' }}</dd></div>
               <div><dt>挂牌编号</dt><dd>{{ deal.source_auction_id || '—' }}</dd></div>
+              <div><dt>客户</dt><dd>{{ customerLabel() }}</dd></div>
+              <div><dt>供应商</dt><dd>{{ providerLabel() }}</dd></div>
               <div><dt>成交金额</dt><dd>{{ deal.deal_price ? `¥${Number(deal.deal_price).toLocaleString('zh-CN')}` : '—' }}</dd></div>
               <div><dt>成交时间</dt><dd>{{ fmt(deal.deal_at) }}</dd></div>
               <div><dt>付款时间</dt><dd>{{ fmt(deal.paid_at) }}</dd></div>

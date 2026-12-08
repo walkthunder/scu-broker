@@ -21,6 +21,17 @@ export const config = {
   uploadDir: path.resolve(
     process.env.UPLOAD_DIR || path.join(__dirname, '../../../uploads'),
   ),
+  oss: {
+    bucket: process.env.OSS_BUCKET || 'admin-prod-files',
+    region: process.env.OSS_REGION || 'oss-cn-shanghai',
+    uploadPrefix: process.env.OSS_UPLOAD_PREFIX
+      || (process.env.NODE_ENV === 'production' ? 'prod' : 'dev'),
+    credentialMode: process.env.OSS_CREDENTIAL_MODE
+      || (process.env.NODE_ENV === 'production' ? 'ecs_ram_role' : 'static'),
+    ecsRoleName: process.env.OSS_ECS_ROLE_NAME || '',
+    accessKeyId: process.env.OSS_ACCESS_KEY_ID || '',
+    accessKeySecret: process.env.OSS_ACCESS_KEY_SECRET || '',
+  },
   /** 公网路径前缀，如 `/scu`；空表示根路径部署 */
   publicPathPrefix: String(process.env.PUBLIC_PATH_PREFIX || '').replace(/\/$/, ''),
   smtp: {

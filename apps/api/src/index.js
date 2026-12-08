@@ -10,6 +10,7 @@ import customerRoutes from './routes/customer.js';
 import adminRoutes from './routes/admin.js';
 import frdRoutes from './routes/frd.js';
 import auctionRoutes from './routes/auction.js';
+import uploadsRoutes from './routes/uploads.js';
 
 const app = express();
 app.set('etag', false);
@@ -23,12 +24,14 @@ app.use('/api', (_req, res, next) => {
   next();
 });
 app.use('/uploads', express.static(config.uploadDir));
+app.use('/uploads', uploadsRoutes);
 
 app.get('/api/health', (_req, res) => {
   res.json({ code: 0, message: 'ok', data: { service: 'comprix-api' } });
 });
 
 app.use('/api', authRoutes);
+app.use('/api/uploads', uploadsRoutes);
 app.use('/api/customer', customerRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/frd', frdRoutes);
@@ -345,9 +348,29 @@ async function start() {
   // 先补已有表缺列，再 sync：否则会按模型建含新列的 UNIQUE，而列尚不存在
   await ensureFrdColumns();
   await ensureColumn(
+    'users',
+    'customer_company_id',
+    '`customer_company_id` INT UNSIGNED NULL',
+  );
+  await ensureColumn(
+    'suppliers',
+    'settlement_unit_price',
+    '`settlement_unit_price` DECIMAL(14,4) NULL',
+  );
+  await ensureColumn(
+    'suppliers',
+    'status',
+    "`status` ENUM('active','inactive') NOT NULL DEFAULT 'active'",
+  );
+  await ensureColumn(
     'auction_deals',
     'started_at',
     '`started_at` DATETIME NULL',
+  );
+  await ensureColumn(
+    'auction_deals',
+    'customer_company_id',
+    '`customer_company_id` INT UNSIGNED NULL',
   );
   await ensureColumn(
     'auction_deals',

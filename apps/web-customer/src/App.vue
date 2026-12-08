@@ -31,6 +31,16 @@ const groups = [
     { to: '/about', label: '服务保障', icon: 'info', names: ['about'] },
   ] },
 ];
+const visibleGroups = computed(() => {
+  if (user.value?.role !== 'partner') return groups;
+  const allowedRoutes = new Set(['listings', 'auction-deals', 'auction-deal-detail']);
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.names.some((name) => allowedRoutes.has(name))),
+    }))
+    .filter((group) => group.items.length);
+});
 const iconPaths = {
   chart: 'M4 19V5m0 14h16M7 15l4-5 3 2 5-7m-4 0h4v4',
   dashboard: 'M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z',
@@ -102,9 +112,9 @@ function logout() {
             <div v-if="accountMenuOpen" class="customer-account-dropdown" role="menu">
               <div class="customer-account-meta">
                 <strong>{{ user.name || user.email || user.phone }}</strong>
-                <span>客户账户</span>
+                <span>{{ user.role === 'partner' ? '供应商账户' : '客户账户' }}</span>
               </div>
-              <router-link to="/account" role="menuitem" @click="accountMenuOpen = false">账号设置</router-link>
+              <router-link v-if="user.role !== 'partner'" to="/account" role="menuitem" @click="accountMenuOpen = false">账号设置</router-link>
               <button type="button" role="menuitem" @click="logout">退出登录</button>
             </div>
           </div>
@@ -115,8 +125,8 @@ function logout() {
         <button v-if="menuOpen" class="customer-menu-backdrop" aria-label="关闭导航" @click="menuOpen = false" />
         <aside class="customer-sidebar" :class="{ 'is-open': menuOpen }">
           <nav aria-label="主导航">
-            <div v-for="group in groups" :key="group.title" class="customer-nav-group">
-              <button class="customer-nav-title" :class="{ 'has-active': group === activeGroup }" type="button" :title="group.title"
+            <div v-for="group in visibleGroups" :key="group.title" class="customer-nav-group">
+                <button class="customer-nav-title" :class="{ 'has-active': group.title === activeGroup?.title }" type="button" :title="group.title"
                 :aria-expanded="expandedGroups.has(group.title)" @click="toggleGroup(group.title)">
                 <svg class="customer-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="iconPaths[group.icon]" /></svg>
                 <span class="customer-nav-label">{{ group.title }}</span>

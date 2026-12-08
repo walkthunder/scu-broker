@@ -22,6 +22,9 @@ services:
     build:
       context: ./apps/api
       dockerfile: Dockerfile
+    env_file:
+      - path: ./apps/api/.env
+        required: false
     restart: unless-stopped
     environment:
       PORT: 3000
@@ -33,6 +36,8 @@ services:
       DB_PASSWORD: comprix_dev
       JWT_SECRET: ${JWT_SECRET:-comprix-change-me}
       UPLOAD_DIR: /app/uploads
+      OSS_UPLOAD_PREFIX: dev
+      OSS_CREDENTIAL_MODE: static
       SMS_ENABLED: "false"
       DEV_OTP: "123456"
       ADMIN_PHONE: "13800000000"
@@ -52,7 +57,6 @@ services:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./apps/web-customer/dist:/usr/share/nginx/html/customer:ro
       - ./apps/web-admin/dist:/usr/share/nginx/html/admin:ro
-      - ./uploads:/usr/share/nginx/html/uploads:ro
     depends_on:
       - api
 
