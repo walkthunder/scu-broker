@@ -7,6 +7,7 @@ const route = useRoute();
 const router = useRouter();
 const deal = ref(null);
 const error = ref('');
+const downloadError = ref('');
 
 onMounted(async () => {
   try {
@@ -40,19 +41,29 @@ function providerLabel() {
 }
 
 async function download(attachment) {
-  const token = localStorage.getItem('comprix_customer_token');
-  const base = import.meta.env.VITE_API_BASE || '/api';
-  const response = await fetch(`${base}/auction/deals/${deal.value.id}/attachments/${attachment.id}/download`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!response.ok) return;
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = attachment.file_name;
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadError.value = '';
+  try {
+    const token = localStorage.getItem('comprix_customer_token');
+    const base = import.meta.env.VITE_API_BASE || '/api';
+    const response = await fetch(`${base}/auction/deals/${deal.value.id}/attachments/${attachment.id}/download`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.message || '附件下载失败，请刷新页面后重试');
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = attachment.file_name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (requestError) {
+    downloadError.value = requestError.message || '附件下载失败，请稍后重试';
+  }
 }
 </script>
 
@@ -108,8 +119,9 @@ async function download(attachment) {
             <h2>附件</h2>
             <div v-if="!(deal.attachments || []).length" class="empty-note">暂无可查看凭证</div>
             <button v-for="attachment in deal.attachments || []" :key="attachment.id" class="attachment-link" @click="download(attachment)">
-              {{ attachment.file_name }} <span>下载</span>
+              {{ attachment.type === 'customer_contract' ? '客户合同 · ' : '' }}{{ attachment.file_name }} <span>下载</span>
             </button>
+            <p v-if="downloadError" class="download-error">{{ downloadError }}</p>
           </section>
         </div>
 
@@ -148,6 +160,7 @@ async function download(attachment) {
 .detail-fields dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .source-link { display: inline-block; margin-top: 20px; font-size: 12px; }
 .empty-note { color: var(--cx-muted); font-size: 12px; }
+.download-error { margin: 12px 0 0; color: #b42318; font-size: 12px; }
 .usage-row, .attachment-link { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--cx-border-soft); color: var(--cx-text); font-size: 12px; }
 .attachment-link { width: 100%; background: transparent; border-right: 0; border-left: 0; border-bottom: 0; text-align: left; cursor: pointer; }
 .attachment-link span { color: var(--cx-accent); }

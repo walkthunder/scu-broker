@@ -7,6 +7,7 @@
 | **[docs/交付功能说明.md](docs/交付功能说明.md)** | **客户试用说明**（现网入口、账号、路径、边界） |
 | **[docs/产品设计与需求.md](docs/产品设计与需求.md)** | **唯一**设计目标与需求（含规则与验收细则） |
 | [docs/feature/changes/auction-trade-reconciliation/proposal.md](docs/feature/changes/auction-trade-reconciliation/proposal.md) | 拍卖交易查询与核销系统变更提案（待实施/验收；标的信息必填，订单信息在状态登记时填写） |
+| [docs/feature/changes/customer-contract-customer-access/proposal.md](docs/feature/changes/customer-contract-customer-access/proposal.md) | 客户查看所属拍卖交易的客户合同 |
 | **[docs/测试说明.md](docs/测试说明.md)** | 三端页面接口覆盖矩阵、缺口与跑测方式 |
 | [deploy/README.md](deploy/README.md) | 生产部署、访问地址、脚本 |
 | [docs/TEAM_STANDARDS.md](docs/TEAM_STANDARDS.md) | 提交与扫描规范 |
@@ -97,7 +98,7 @@ cd apps/website && npm install && npm run dev
 - **后台**：价格引擎双人发布、挂单/RFQ、远期结算、权益、交割、CRM、风控作业  
 - **伙伴**：入驻、产能、渠道成交、凭证  
 - **文件上传**：订单/报价/拍卖附件与交割凭证写入 OSS `admin-prod-files`（华东 2 / 上海）；开发环境使用 `dev/`，正式环境使用 `prod/`。上传附件保留原始中文文件名。生产 ECS 通过实例 RAM 角色获取临时凭证，本地开发使用独立凭证。配置见 `apps/api/.env.example` 与 [生产部署说明](deploy/README.md)。
-- **客户合同**：后台将拍卖交易登记为“已成交”时可选上传 Word、PDF 或图片格式合同，经 `/api/uploads` 写入 OSS；合同作为内部附件，仅运营可下载。
+- **客户合同**：后台将拍卖交易登记为“已成交”时可选上传 Word、PDF 或图片格式合同，经 `/api/uploads` 写入 OSS；运营和该交易所属客户可在交易详情查看、下载，供应商及其他客户不可访问。
 - **测试**：`npm test` / 页面接口矩阵见 [docs/测试说明.md](docs/测试说明.md)；沙盘 `npm run sandbox:forward`
 
 拍卖交易查询与核销正在按提案实施：客户系统 `/listings` 允许所有已登录角色查看所有未取消交易的公开标的字段（包括竞价方式与使用期），不展示卡型且公开接口不返回卡型；拍卖交易数据库不存储卡型字段。“我的交易”对客户按当前客户账号归属，对供应商伙伴账号按绑定供应商归属，并限制详情、动态、附件、用量、结算和导出访问范围。供应商伙伴在客户系统中只显示标的列表和“我的交易”。Admin/Broker 可在“用户管理”下维护客户资料、绑定多个客户账号并管理供应商；一个账号最多绑定一个客户或一个供应商；供应商支持绑定未绑定伙伴账号、为供应商创建伙伴账号及解绑。客户名称和供应商名称分别在各自资料内去重（去除首尾空格、忽略英文字母大小写），两类资料之间允许同名。拍卖交易新增可空的客户企业归属字段，本期不接入客户交易权限。供应商资料单价与交易结算单价分开保存：供应商资料字段目前只展示和维护，现有结算仍使用交易自身的单价字段。旧挂牌表和管理接口因仍供运营端使用而保留。后台新建交易填写标的基本信息，竞价方式、使用期（月）必填，并可录入备注；起拍价、成交价和付款金额允许为零，最多两位小数，整数部分最多 12 位，且成交价和付款金额必须严格大于起拍价。订单信息通过状态登记录入，初始状态固定为待开拍，登记“已成交”时必须落实客户账号与供应商，登记状态抽屉展示已登记的成交、付款、交付及开始使用信息供核对，列表展示最近一次状态修改时间；进入“已核销”后隐藏“登记状态”按钮，“已结算”经专用结算确认流程登记。金额输入和后台详情展示使用千分位并标注元。访问权限细节见 [拍卖交易访问权限变更](docs/feature/changes/authenticated-auction-access/proposal.md)，交易主流程见 [OpenSpec 变更包](docs/feature/changes/auction-trade-reconciliation/proposal.md)。

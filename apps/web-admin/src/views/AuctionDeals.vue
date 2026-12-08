@@ -736,8 +736,10 @@ function formatAmount(value) {
           <el-table-column label="类型" width="120">
             <template #default="{ row }">{{ attachmentTypeLabel(row) }}</template>
           </el-table-column>
-          <el-table-column label="客户可见" width="100">
-            <template #default="{ row }">{{ row.customer_visible ? '是' : '否' }}</template>
+          <el-table-column label="客户访问权限" width="150">
+            <template #default="{ row }">
+              {{ row.type === 'customer_contract' ? '所属客户可见' : row.customer_visible ? '是' : '否' }}
+            </template>
           </el-table-column>
           <el-table-column label="操作" width="90">
             <template #default="{ row }">

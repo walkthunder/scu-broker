@@ -148,7 +148,11 @@ function validateCustomerContract(value) {
   return { objectKey, fileName, contentType };
 }
 
-function formatDeal(deal, { includePrivate = false, supplierView = false } = {}) {
+function formatDeal(deal, {
+  includePrivate = false,
+  supplierView = false,
+  customerView = false,
+} = {}) {
   const json = deal.toJSON();
   delete json.customer_company_id;
   if (supplierView) {
@@ -162,7 +166,11 @@ function formatDeal(deal, { includePrivate = false, supplierView = false } = {})
   if (!includePrivate) {
     delete json.note;
     json.events = (json.events || []).filter(isCustomerTimelineEvent).map(formatCustomerEvent);
-    json.attachments = (json.attachments || []).filter((attachment) => attachment.customer_visible);
+    json.attachments = (json.attachments || []).filter((attachment) => (
+      attachment.type === 'customer_contract'
+        ? customerView
+        : attachment.customer_visible
+    ));
     json.usages = (json.usages || []).filter((usage) => usage.status === 'confirmed');
     json.settlements = (json.settlements || []).filter((settlement) => settlement.status === 'confirmed');
   }
@@ -447,6 +455,7 @@ router.get('/deals', authRequired, async (req, res, next) => {
     ok(res, deals.map((deal) => formatDeal(deal, {
       includePrivate: isStaff(req),
       supplierView: isSupplier(req),
+      customerView: req.user.role === 'customer',
     })));
   } catch (error) {
     next(error);
@@ -460,6 +469,7 @@ router.get('/deals/:id', authRequired, async (req, res, next) => {
     ok(res, formatDeal(deal, {
       includePrivate: isStaff(req),
       supplierView: isSupplier(req),
+      customerView: req.user.role === 'customer',
     }));
   } catch (error) {
     next(error);
@@ -768,7 +778,13 @@ router.get('/deals/:id/attachments/:attachmentId/download', authRequired, async 
     const attachment = await AuctionAttachment.findOne({
       where: { id: req.params.attachmentId, deal_id: deal.id },
     });
-    if (!attachment || (!isStaff(req) && !attachment.customer_visible)) throw new AppError('附件不存在', 404);
+    const canReadAttachment = attachment && (
+      isStaff(req)
+      || (attachment.type === 'customer_contract'
+        ? req.user.role === 'customer'
+        : attachment.customer_visible)
+    );
+    if (!canReadAttachment) throw new AppError('附件不存在', 404);
     if (isOssObjectKey(attachment.object_key)) {
       const { stream } = await getObjectStream(attachment.object_key);
       res.attachment(attachment.file_name);
