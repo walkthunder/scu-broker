@@ -12,7 +12,7 @@ const router = useRouter();
     </p>
     <div class="mt-8 flex justify-center gap-3">
       <button type="button" class="btn-primary" @click="router.push('/mine')">查看工作台</button>
-      <button type="button" class="btn-secondary" @click="router.push('/')">返回行情</button>
+      <button type="button" class="btn-secondary" @click="router.push('/listings')">返回标的列表</button>
     </div>
   </div>
 </template>

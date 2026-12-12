@@ -196,7 +196,7 @@ describe('V3 运营 / 询价报价增强', ({ it }) => {
     assertEq(q.json.data.status, 'expired');
   });
 
-  it('订单完成 → 成交动态草稿 → 发布到前台', ['V3-B-FEED'], async () => {
+  it('订单完成后创建成交动态草稿并允许后台发布', ['V3-B-FEED'], async () => {
     const ctx = await flowToCompleted();
     const drafts = await req('/admin/deal-feeds?published=false', {
       headers: auth(ctx.atoken),
@@ -206,10 +206,6 @@ describe('V3 运营 / 询价报价增强', ({ it }) => {
     assert(draft, 'draft created');
     assertEq(draft.is_published, false);
 
-    const before = await req('/customer/deal-feeds');
-    assertOk(before);
-    assert(!before.json.data.some((f) => f.id === draft.id), 'draft hidden');
-
     const pub = await req(`/admin/deal-feeds/${draft.id}/publish`, {
       method: 'POST',
       headers: auth(ctx.atoken),
@@ -217,14 +213,6 @@ describe('V3 运营 / 询价报价增强', ({ it }) => {
     });
     assertOk(pub);
     assertEq(pub.json.data.is_published, true);
-
-    const after = await req('/customer/deal-feeds');
-    assertOk(after);
-    const shown = after.json.data.find((f) => f.id === draft.id);
-    assert(shown, 'published visible');
-    assertEq(shown.region, '东部');
-    assert(!!shown.sku_name, 'sku_name');
-    assert(!('order_id' in shown), 'no order_id');
 
     const custOrder = await req(`/customer/orders/${ctx.orderId}`, {
       headers: auth(ctx.ctoken),
@@ -236,7 +224,7 @@ describe('V3 运营 / 询价报价增强', ({ it }) => {
     );
   });
 
-  it('通告 CRUD（admin）+ 前台生效', ['V3-A-OPS'], async () => {
+  it('通告后台 CRUD', ['V3-A-OPS'], async () => {
     const { token } = await adminLogin();
     const title = `测试通告-${Date.now()}`;
     const created = await req('/admin/announcements', {
@@ -251,10 +239,6 @@ describe('V3 运营 / 询价报价增强', ({ it }) => {
     });
     assertOk(created);
     const id = created.json.data.id;
-
-    const front = await req('/customer/announcement');
-    assertOk(front);
-    assert(front.json.data?.title === title || front.json.data?.id === id, 'active on front');
 
     const updated = await req(`/admin/announcements/${id}`, {
       method: 'PUT',

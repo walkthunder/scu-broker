@@ -9,7 +9,9 @@
 | 伙伴门户 | https://comprix.guiyuanengine.com/partner/ |
 | API 健康检查 | https://comprix.guiyuanengine.com/api/health |
 
-链路：阿里云 CDN（HTTPS）→ ECS nginx（`deploy/nginx-comprix.conf`，:80）→ API `127.0.0.1:3010`；三端静态资源由 nginx 回源 OSS `scu-broker-web/scu/`（`customer/`、`admin/`、`partner/` 各自独立目录；CI 的 RAM 账号仅授权 `scu/*` 前缀）。
+链路：阿里云 CDN（HTTPS）直回源——静态三端（`/`、`/admin/`、`/partner/`）由 CDN 直接回源 OSS `scu-broker-web/scu/`（路径→前缀映射与 SPA 回退由 CDN 回源 URI 重写规则实现，含 `/assets/`→`/scu/customer/assets/`、无扩展名路径→对应端 `index.html`）；`/api/`、`/uploads/` 由 CDN 条件源站（规则引擎匹配 `*/api/*`、`*/uploads/*`）回源 ECS nginx（:80，回源 HOST = comprix.guiyuanengine.com，回源协议强制 HTTP）→ API `127.0.0.1:3010`。CI 的 RAM 账号仅授权 `scu/*` 前缀。
+
+注意：bucket `scu-broker-web` 在另一个阿里云账号下，需其开启 `scu/*` 匿名读（bucket policy `oss:GetObject`，Principal `*`），否则静态资源一律 403。ECS 上的 `deploy/nginx-comprix.conf` 仍承载 `/api/`、`/uploads/` 反代；其中 OSS 相关 location 已不再被 CDN 流量触发，仅作本机兜底。
 
 前端 API 路径：构建时注入 `VITE_API_BASE=/api`（默认值即 `/api`，**不要**沿用 `/scu` 环境的 `/scu/api`）；API 侧 `.env` 的 `PUBLIC_PATH_PREFIX` 留空。
 
@@ -66,6 +68,16 @@ ossutil cp -rf apps/web-partner/dist/  oss://scu-broker-web/scu/partner/
 | `scu-api.service` | API，监听 `127.0.0.1:3010`（避免与同机 :3000 冲突） |
 | MariaDB 库 `comprix` | 业务库；勿动同机其它库（如 `deployflow`） |
 | `/opt/scu-broker/apps/api/.env` | 生产密钥（权限 600，**不进 Git**） |
+
+### API 文件上传 OSS 配置
+
+订单/报价/拍卖附件及交割凭证由 API 服务端上传到 OSS Bucket `admin-prod-files`（华东 2 / 上海，地域标识 `oss-cn-shanghai`）。默认 `NODE_ENV=production` 写入 `prod/`，其他环境写入 `dev/`；可用 `OSS_UPLOAD_PREFIX=dev|prod` 显式覆盖。Docker Compose 本地开发已固定使用 `dev/`。
+
+生产 API 使用 ECS 实例 RAM 角色访问 OSS。为 ECS 创建并绑定实例 RAM 角色，授予其对 `admin-prod-files/prod/*` 上传、读取及失败清理所需的最小权限；角色名称可自动发现，也可通过 `OSS_ECS_ROLE_NAME` 指定。`deploy/setup-db-env.sh` 会将生产 API 配置为 `OSS_CREDENTIAL_MODE=ecs_ram_role`，阿里云 Credentials SDK 自动获取并刷新 STS 凭证，ECS `.env` 不再保存长期 OSS AccessKey。
+
+本地 API 不在 ECS 上，无法从 ECS 元数据服务获取实例角色。开发环境使用 `OSS_CREDENTIAL_MODE=static`，在未跟踪的 `apps/api/.env` 中配置独立、低权限的开发 RAM 用户凭证；本地 Docker Compose 会从该文件读取凭证并写入 `dev/` 前缀。不要复用生产凭证，也不要将密钥放入 GitHub 前端构建变量或提交到仓库。
+
+新文件从 `/uploads/...` 由 API 代理读取；部署前已经存放在 `/opt/scu-broker/uploads` 的文件仍由本地目录提供，不会自动迁移。
 
 ## 本目录脚本
 

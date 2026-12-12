@@ -5,6 +5,7 @@ import Layout from './views/Layout.vue';
 import Dashboard from './views/Dashboard.vue';
 import Skus from './views/Skus.vue';
 import Suppliers from './views/Suppliers.vue';
+import CustomerManagement from './views/CustomerManagement.vue';
 import ReferencePrices from './views/ReferencePrices.vue';
 import Rfqs from './views/Rfqs.vue';
 import Orders from './views/Orders.vue';
@@ -20,6 +21,8 @@ import Rights from './views/Rights.vue';
 import Crm from './views/Crm.vue';
 import Risk from './views/Risk.vue';
 import Partners from './views/Partners.vue';
+import ListingPlatforms from './views/ListingPlatforms.vue';
+import AuctionDeals from './views/AuctionDeals.vue';
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -32,7 +35,9 @@ const router = createRouter({
       children: [
         { path: '', component: Dashboard },
         { path: 'skus', component: Skus },
-        { path: 'suppliers', component: Suppliers },
+        { path: 'user-management/customers', component: CustomerManagement },
+        { path: 'user-management/suppliers', component: Suppliers },
+        { path: 'suppliers', redirect: '/user-management/suppliers' },
         { path: 'prices', component: ReferencePrices },
         { path: 'indices', component: Indices },
         { path: 'forwards', component: Forwards },
@@ -43,6 +48,8 @@ const router = createRouter({
         { path: 'crm', component: Crm },
         { path: 'risk', component: Risk },
         { path: 'partners', component: Partners },
+        { path: 'listing-platforms', component: ListingPlatforms },
+        { path: 'auction-deals', component: AuctionDeals },
         { path: 'rfqs', component: Rfqs },
         { path: 'orders', component: Orders },
         { path: 'finance', component: Finance },

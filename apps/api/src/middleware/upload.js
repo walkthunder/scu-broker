@@ -1,26 +1,22 @@
-import fs from 'fs';
-import path from 'path';
 import multer from 'multer';
 import { config } from '../config/index.js';
 
-if (!fs.existsSync(config.uploadDir)) {
-  fs.mkdirSync(config.uploadDir, { recursive: true });
+export function createUpload(fileSize) {
+  return multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize },
+    defParamCharset: 'utf8',
+  });
 }
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, config.uploadDir),
-  filename: (_req, file, cb) => {
-    const safe = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-    cb(null, `${Date.now()}-${safe}`);
-  },
-});
+export const upload = createUpload(10 * 1024 * 1024);
+export const voucherUpload = createUpload(8 * 1024 * 1024);
 
-export const upload = multer({
-  storage,
-  limits: { fileSize: 10 * 1024 * 1024 },
-});
-
-export function publicUploadPath(filename) {
+export function publicUploadPath(objectKey) {
   const prefix = config.publicPathPrefix || '';
-  return `${prefix}/uploads/${path.basename(filename)}`;
+  const encodedKey = String(objectKey)
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+  return `${prefix}/uploads/${encodedKey}`;
 }

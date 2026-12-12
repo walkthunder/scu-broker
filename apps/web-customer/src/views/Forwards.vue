@@ -514,14 +514,12 @@ onMounted(load);
         <h3 class="text-sm font-medium text-slate-100">申请实物交割 · 合约 #{{ deliveryTarget.id }}</h3>
         <p class="mt-2 text-xs text-slate-400">窗口：到期日前 7 天至到期日当日。批准后不再现金结算。</p>
         <label class="mt-4 block text-xs text-slate-400">交割通道</label>
-        <select
+        <el-select
           v-model="channelId"
-          class="mt-1 w-full rounded border border-slate-600 bg-slate-950 px-3 py-2 text-sm"
+          class="mt-1 w-full"
         >
-          <option v-for="c in matchedChannels" :key="c.id" :value="c.id">
-            {{ c.name }}（{{ c.sku?.name }}）
-          </option>
-        </select>
+          <el-option v-for="c in matchedChannels" :key="c.id" :label="`${c.name}（${c.sku?.name}）`" :value="c.id" />
+        </el-select>
         <p v-if="deliveryTarget && !matchedChannels.length" class="mt-2 text-xs text-rose-400">
           无匹配该标的的交割通道
         </p>

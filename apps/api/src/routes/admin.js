@@ -1,7 +1,10 @@
 import { Router } from 'express';
+import bcrypt from 'bcryptjs';
 import { Op, fn, col } from 'sequelize';
+import { sequelize } from '../config/database.js';
 import {
   User,
+  CustomerCompany,
   Sku,
   Supplier,
   ReferencePrice,
@@ -16,6 +19,7 @@ import {
 } from '../models/index.js';
 import { authRequired, requireRoles } from '../middleware/auth.js';
 import { upload, publicUploadPath } from '../middleware/upload.js';
+import { deleteObject, uploadObject } from '../services/oss-storage.js';
 import { AppError, ok } from '../utils/errors.js';
 import { notifyCustomerQuote } from '../services/notify.js';
 import {
@@ -23,6 +27,7 @@ import {
   ORDER_STATUS_TIMESTAMPS,
 } from '../services/order-state.js';
 import forwardsRoutes from './admin-forwards.js';
+import listingsRoutes from './admin-listings.js';
 import { dashboardForwardStats } from '../services/forward-settle.js';
 import { todayShanghai } from '../utils/market.js';
 import { expirePendingQuotes, ensureDealFeedDraft } from '../services/deal-feed.js';
@@ -30,6 +35,71 @@ import { DealFeed } from '../models/index.js';
 
 const router = Router();
 const staff = [authRequired, requireRoles('broker', 'admin')];
+
+function customerAccountView(user) {
+  return {
+    id: user.id,
+    name: user.name,
+    company_name: user.company_name,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    blacklisted: user.blacklisted,
+    customer_company_id: user.customer_company_id,
+  };
+}
+
+function supplierAccountView(user) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    blacklisted: user.blacklisted,
+    supplier_id: user.supplier_id,
+  };
+}
+
+function normalizeCustomerCompany(body = {}) {
+  const name = String(body.name || '').trim();
+  if (!name) throw new AppError('客户名称必填');
+  const credit_code = String(body.credit_code || '').trim().toUpperCase() || null;
+  if (credit_code && !/^[0-9A-Z]{18}$/.test(credit_code)) {
+    throw new AppError('统一社会信用代码须为 18 位字母或数字');
+  }
+  return {
+    name,
+    credit_code,
+    contact_name: String(body.contact_name || '').trim() || null,
+    contact_phone: String(body.contact_phone || '').trim() || null,
+  };
+}
+
+function normalizedNameKey(name) {
+  return String(name || '').trim().toLowerCase();
+}
+
+async function assertUniqueName(Model, name, label, { excludeId, transaction } = {}) {
+  const conditions = [
+    sequelize.where(fn('LOWER', fn('TRIM', col('name'))), normalizedNameKey(name)),
+  ];
+  if (excludeId != null) conditions.push({ id: { [Op.ne]: excludeId } });
+  const existing = await Model.findOne({
+    where: { [Op.and]: conditions },
+    transaction,
+  });
+  if (existing) throw new AppError(`${label}名称已存在`);
+}
+
+function supplierSettlementPrice(value) {
+  if (value == null || value === '') return null;
+  const raw = String(value).trim().replaceAll(',', '');
+  if (!/^\d{1,10}(?:\.\d{1,4})?$/.test(raw)) {
+    throw new AppError('结算单价须为非负数，最多 4 位小数');
+  }
+  return raw;
+}
 
 // —— Dashboard ——
 router.get('/dashboard', ...staff, async (_req, res, next) => {
@@ -108,6 +178,157 @@ router.get('/brokers', ...staff, async (_req, res, next) => {
     });
     ok(res, list);
   } catch (e) {
+    next(e);
+  }
+});
+
+// —— Customer companies and accounts ——
+router.get('/customer-companies', ...staff, async (_req, res, next) => {
+  try {
+    const list = await CustomerCompany.findAll({
+      include: [{
+        model: User,
+        as: 'accounts',
+        where: { role: 'customer' },
+        required: false,
+        attributes: ['id', 'name', 'email', 'phone', 'blacklisted', 'customer_company_id'],
+      }],
+      order: [['id', 'DESC']],
+    });
+    ok(res, list);
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/customer-companies', ...staff, async (req, res, next) => {
+  try {
+    const fields = normalizeCustomerCompany(req.body);
+    await assertUniqueName(CustomerCompany, fields.name, '客户');
+    if (fields.credit_code) {
+      const exists = await CustomerCompany.findOne({ where: { credit_code: fields.credit_code } });
+      if (exists) throw new AppError('该统一社会信用代码已登记');
+    }
+    ok(res, await CustomerCompany.create(fields), '客户已创建');
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.put('/customer-companies/:id', ...staff, async (req, res, next) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const company = await CustomerCompany.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!company) throw new AppError('客户不存在', 404);
+    const fields = normalizeCustomerCompany(req.body);
+    if (normalizedNameKey(company.name) !== normalizedNameKey(fields.name)) {
+      await assertUniqueName(CustomerCompany, fields.name, '客户', {
+        excludeId: company.id,
+        transaction,
+      });
+    }
+    if (fields.credit_code) {
+      const exists = await CustomerCompany.findOne({
+        where: { credit_code: fields.credit_code, id: { [Op.ne]: company.id } },
+        transaction,
+      });
+      if (exists) throw new AppError('该统一社会信用代码已登记');
+    }
+    const nameChanged = company.name !== fields.name;
+    await company.update(fields, { transaction });
+    if (nameChanged) {
+      await User.update(
+        { company_name: fields.name },
+        { where: { customer_company_id: company.id, role: 'customer' }, transaction },
+      );
+    }
+    await transaction.commit();
+    ok(res, company, '客户资料已更新');
+  } catch (e) {
+    await transaction.rollback();
+    next(e);
+  }
+});
+
+router.get('/customer-accounts', ...staff, async (req, res, next) => {
+  try {
+    const where = { role: 'customer' };
+    if (req.query.unbound === 'true') {
+      where.customer_company_id = null;
+      where.supplier_id = null;
+    }
+    const list = await User.findAll({
+      where,
+      attributes: ['id', 'name', 'company_name', 'email', 'phone', 'role', 'blacklisted', 'customer_company_id'],
+      include: [{ model: CustomerCompany, as: 'customer_company', attributes: ['id', 'name'] }],
+      order: [['id', 'DESC']],
+      limit: 1000,
+    });
+    ok(res, list.map(customerAccountView));
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/customer-companies/:id/accounts', ...staff, async (req, res, next) => {
+  try {
+    const company = await CustomerCompany.findByPk(req.params.id);
+    if (!company) throw new AppError('客户不存在', 404);
+    const email = String(req.body.email || '').trim().toLowerCase() || null;
+    const phone = String(req.body.phone || '').trim() || null;
+    const name = String(req.body.name || '').trim() || null;
+    const password = String(req.body.password || '');
+    if (!email && !phone) throw new AppError('请填写邮箱或手机号');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(email)) throw new AppError('邮箱格式不正确');
+    if (phone && !/^1\d{10}$/.test(phone)) throw new AppError('手机号格式不正确');
+    if (password.length < 8) throw new AppError('初始密码至少 8 位');
+    const duplicateConditions = [];
+    if (email) duplicateConditions.push({ email });
+    if (phone) duplicateConditions.push({ phone });
+    const duplicate = await User.findOne({ where: { [Op.or]: duplicateConditions } });
+    if (duplicate) throw new AppError('邮箱或手机号已被占用');
+    const user = await User.create({
+      name,
+      email,
+      phone,
+      company_name: company.name,
+      customer_company_id: company.id,
+      password_hash: await bcrypt.hash(password, 10),
+      role: 'customer',
+    });
+    ok(res, customerAccountView(user), '客户账号已创建并绑定');
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.put('/customer-accounts/:id/company', ...staff, async (req, res, next) => {
+  const transaction = await sequelize.transaction();
+  try {
+    if (!Object.hasOwn(req.body || {}, 'customer_company_id')) {
+      throw new AppError('请提供客户');
+    }
+    const user = await User.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!user || user.role !== 'customer') throw new AppError('客户账号不存在', 404);
+    const companyId = req.body.customer_company_id == null || req.body.customer_company_id === ''
+      ? null
+      : Number(req.body.customer_company_id);
+    let company = null;
+    if (companyId != null) {
+      if (!Number.isInteger(companyId) || companyId < 1) throw new AppError('客户无效');
+      company = await CustomerCompany.findByPk(companyId, { transaction });
+      if (!company) throw new AppError('客户不存在', 404);
+      if (user.supplier_id != null) {
+        throw new AppError('该账号已绑定供应商，请先解除绑定');
+      }
+    }
+    await user.update({
+      customer_company_id: company?.id || null,
+    }, { transaction });
+    await transaction.commit();
+    ok(res, customerAccountView(user), company ? '客户账号已绑定' : '客户账号已解绑');
+  } catch (e) {
+    await transaction.rollback();
     next(e);
   }
 });
@@ -207,6 +428,111 @@ router.get('/suppliers', ...staff, async (_req, res, next) => {
   }
 });
 
+router.get('/suppliers/:id/accounts', ...staff, async (req, res, next) => {
+  try {
+    const supplier = await Supplier.findByPk(req.params.id);
+    if (!supplier) throw new AppError('供应商不存在', 404);
+    const accounts = await User.findAll({
+      where: { supplier_id: supplier.id },
+      attributes: ['id', 'name', 'email', 'phone', 'role', 'blacklisted', 'supplier_id'],
+      order: [['id', 'DESC']],
+    });
+    ok(res, accounts.map(supplierAccountView));
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.get('/supplier-accounts', ...staff, async (req, res, next) => {
+  try {
+    const where = { role: 'partner' };
+    if (req.query.unbound === 'true') {
+      where.supplier_id = null;
+      where.customer_company_id = null;
+    }
+    const accounts = await User.findAll({
+      where,
+      attributes: ['id', 'name', 'email', 'phone', 'role', 'blacklisted', 'supplier_id'],
+      order: [['id', 'DESC']],
+      limit: 1000,
+    });
+    ok(res, accounts.map(supplierAccountView));
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/suppliers/:id/accounts', ...staff, async (req, res, next) => {
+  try {
+    const supplier = await Supplier.findByPk(req.params.id);
+    if (!supplier) throw new AppError('供应商不存在', 404);
+    const email = String(req.body.email || '').trim().toLowerCase() || null;
+    const phone = String(req.body.phone || '').trim() || null;
+    const name = String(req.body.name || '').trim() || null;
+    const password = String(req.body.password || '');
+    if (!email && !phone) throw new AppError('请填写邮箱或手机号');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(email)) throw new AppError('邮箱格式不正确');
+    if (phone && !/^1\d{10}$/.test(phone)) throw new AppError('手机号格式不正确');
+    if (password.length < 8) throw new AppError('初始密码至少 8 位');
+    const duplicateConditions = [];
+    if (email) duplicateConditions.push({ email });
+    if (phone) duplicateConditions.push({ phone });
+    if (await User.findOne({ where: { [Op.or]: duplicateConditions } })) {
+      throw new AppError('邮箱或手机号已被占用');
+    }
+    const user = await User.create({
+      name,
+      email,
+      phone,
+      company_name: supplier.name,
+      password_hash: await bcrypt.hash(password, 10),
+      role: 'partner',
+      source: 'partner',
+      supplier_id: supplier.id,
+      customer_company_id: null,
+    });
+    ok(res, supplierAccountView(user), '供应商账号已创建并绑定');
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.put('/supplier-accounts/:id/supplier', ...staff, async (req, res, next) => {
+  const transaction = await sequelize.transaction();
+  try {
+    if (!Object.hasOwn(req.body || {}, 'supplier_id')) {
+      throw new AppError('请提供供应商');
+    }
+    const user = await User.findByPk(req.params.id, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!user) throw new AppError('账号不存在', 404);
+    const supplierId = req.body.supplier_id == null || req.body.supplier_id === ''
+      ? null
+      : Number(req.body.supplier_id);
+    let supplier = null;
+    if (supplierId != null) {
+      if (!Number.isInteger(supplierId) || supplierId < 1) throw new AppError('供应商无效');
+      if (user.role !== 'partner') throw new AppError('只有伙伴账号可以绑定供应商');
+      if (user.customer_company_id != null) {
+        throw new AppError('该账号已绑定客户，请先解除绑定');
+      }
+      if (user.supplier_id != null && Number(user.supplier_id) !== supplierId) {
+        throw new AppError('该账号已绑定其他供应商，请先解除绑定');
+      }
+      supplier = await Supplier.findByPk(supplierId, { transaction });
+      if (!supplier) throw new AppError('供应商不存在', 404);
+    }
+    await user.update({ supplier_id: supplier?.id || null }, { transaction });
+    await transaction.commit();
+    ok(res, supplierAccountView(user), supplier ? '供应商账号已绑定' : '供应商账号已解绑');
+  } catch (e) {
+    await transaction.rollback();
+    next(e);
+  }
+});
+
 router.post('/suppliers', ...staff, async (req, res, next) => {
   try {
     const {
@@ -218,11 +544,18 @@ router.post('/suppliers', ...staff, async (req, res, next) => {
       skus,
       price_style,
       reliability,
+      settlement_unit_price,
+      status,
       note,
     } = req.body;
-    if (!name) throw new AppError('供应商名称必填');
+    const normalizedName = String(name || '').trim();
+    if (!normalizedName) throw new AppError('供应商名称必填');
+    await assertUniqueName(Supplier, normalizedName, '供应商');
+    if (status != null && !['active', 'inactive'].includes(status)) {
+      throw new AppError('供应商状态无效');
+    }
     const s = await Supplier.create({
-      name,
+      name: normalizedName,
       display_name: display_name || null,
       contact_name: contact_name || null,
       contact_phone: contact_phone || null,
@@ -230,6 +563,8 @@ router.post('/suppliers', ...staff, async (req, res, next) => {
       skus: skus || null,
       price_style: price_style || null,
       reliability: reliability || null,
+      settlement_unit_price: supplierSettlementPrice(settlement_unit_price),
+      status: status || 'active',
       note: note || null,
     });
     ok(res, s);
@@ -242,6 +577,7 @@ router.put('/suppliers/:id', ...staff, async (req, res, next) => {
   try {
     const s = await Supplier.findByPk(req.params.id);
     if (!s) throw new AppError('供应商不存在', 404);
+    const originalName = s.name;
     const fields = [
       'name',
       'display_name',
@@ -251,10 +587,26 @@ router.put('/suppliers/:id', ...staff, async (req, res, next) => {
       'skus',
       'price_style',
       'reliability',
+      'settlement_unit_price',
+      'status',
       'note',
     ];
     for (const f of fields) {
-      if (req.body[f] !== undefined) s[f] = req.body[f];
+      if (req.body[f] !== undefined) {
+        s[f] = f === 'name' ? String(req.body[f] || '').trim() : req.body[f];
+      }
+    }
+    if (req.body.name !== undefined) {
+      if (!String(s.name || '').trim()) throw new AppError('供应商名称必填');
+      if (normalizedNameKey(originalName) !== normalizedNameKey(s.name)) {
+        await assertUniqueName(Supplier, s.name, '供应商', { excludeId: s.id });
+      }
+    }
+    if (req.body.settlement_unit_price !== undefined) {
+      s.settlement_unit_price = supplierSettlementPrice(req.body.settlement_unit_price);
+    }
+    if (req.body.status !== undefined && !['active', 'inactive'].includes(req.body.status)) {
+      throw new AppError('供应商状态无效');
     }
     await s.save();
     ok(res, s);
@@ -509,19 +861,22 @@ router.post(
   ...staff,
   upload.single('file'),
   async (req, res, next) => {
+    let objectKey;
     try {
       const order = await Order.findByPk(req.params.id);
       if (!order) throw new AppError('订单不存在', 404);
       if (!req.file) throw new AppError('请上传文件');
+      objectKey = await uploadObject(req.file, 'attachments');
       const att = await Attachment.create({
         related_type: 'order',
         related_id: order.id,
         file_name: req.file.originalname,
-        file_path: publicUploadPath(req.file.filename),
+        file_path: publicUploadPath(objectKey),
         uploaded_by: req.user.id,
       });
       ok(res, att);
     } catch (e) {
+      if (objectKey) await deleteObject(objectKey).catch(() => {});
       next(e);
     }
   },
@@ -532,19 +887,22 @@ router.post(
   ...staff,
   upload.single('file'),
   async (req, res, next) => {
+    let objectKey;
     try {
       const quote = await Quote.findByPk(req.params.id);
       if (!quote) throw new AppError('报价不存在', 404);
       if (!req.file) throw new AppError('请上传文件');
+      objectKey = await uploadObject(req.file, 'attachments');
       const att = await Attachment.create({
         related_type: 'quote',
         related_id: quote.id,
         file_name: req.file.originalname,
-        file_path: publicUploadPath(req.file.filename),
+        file_path: publicUploadPath(objectKey),
         uploaded_by: req.user.id,
       });
       ok(res, att);
     } catch (e) {
+      if (objectKey) await deleteObject(objectKey).catch(() => {});
       next(e);
     }
   },
@@ -781,5 +1139,6 @@ router.post('/jobs/expire-quotes', ...staff, requireRoles('admin'), async (_req,
 
 
 router.use(forwardsRoutes);
+router.use('/listing-center', listingsRoutes);
 
 export default router;

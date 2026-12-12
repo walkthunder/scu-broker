@@ -70,17 +70,8 @@ import {
   uploadDeliveryVoucher,
   listDeliveryOrders,
 } from '../services/delivery.js';
-import multer from 'multer';
-import path from 'path';
-import { config } from '../config/index.js';
-import fs from 'fs';
-
-const uploadDir = path.join(config.uploadDir, 'vouchers');
-fs.mkdirSync(uploadDir, { recursive: true });
-const voucherUpload = multer({
-  dest: uploadDir,
-  limits: { fileSize: 8 * 1024 * 1024 },
-});
+import { voucherUpload, publicUploadPath } from '../middleware/upload.js';
+import { deleteObject, uploadObject } from '../services/oss-storage.js';
 
 const router = Router();
 const staff = [authRequired, requireRoles('broker', 'admin')];
@@ -162,15 +153,18 @@ router.post(
   ...staff,
   voucherUpload.single('file'),
   async (req, res, next) => {
+    let objectKey;
     try {
       if (!req.file) throw new AppError('请上传凭证文件');
       const { ChannelDeal } = await import('../models/frd-models.js');
       const row = await ChannelDeal.findByPk(req.params.id);
       if (!row) throw new AppError('记录不存在', 404);
-      row.voucher_path = `/uploads/vouchers/${path.basename(req.file.filename)}`;
+      objectKey = await uploadObject(req.file, 'vouchers');
+      row.voucher_path = publicUploadPath(objectKey);
       await row.save();
       ok(res, row);
     } catch (e) {
+      if (objectKey) await deleteObject(objectKey).catch(() => {});
       next(e);
     }
   },
@@ -1028,11 +1022,13 @@ router.post(
   ...partner,
   voucherUpload.single('file'),
   async (req, res, next) => {
+    let objectKey;
     try {
       if (!req.file) throw new AppError('请上传凭证文件');
       const u = await User.findByPk(req.user.id);
       if (!u?.supplier_id) throw new AppError('伙伴账号未绑定供应商', 403);
-      const rel = `/uploads/vouchers/${path.basename(req.file.filename)}`;
+      objectKey = await uploadObject(req.file, 'vouchers');
+      const rel = publicUploadPath(objectKey);
       ok(
         res,
         await uploadDeliveryVoucher(Number(req.params.id), rel, req.body.note, {
@@ -1040,6 +1036,7 @@ router.post(
         }),
       );
     } catch (e) {
+      if (objectKey) await deleteObject(objectKey).catch(() => {});
       next(e);
     }
   },

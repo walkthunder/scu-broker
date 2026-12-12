@@ -87,11 +87,21 @@ export async function reviewPartnerApplication(id, reviewerId, { approve, review
         { transaction: t },
       );
       createdNew = true;
-    } else if (user.role === 'partner' && Number(user.supplier_id) === Number(supplier.id)) {
+    } else if (
+      user.role === 'partner'
+      && Number(user.supplier_id) === Number(supplier.id)
+      && !user.customer_company_id
+    ) {
       /* 已绑定本供应商，幂等复用 */
-    } else if (user.role === 'partner') {
+    } else if (user.role === 'partner' && !user.supplier_id && !user.customer_company_id) {
       user.supplier_id = supplier.id;
       await user.save({ transaction: t });
+    } else if (user.role === 'partner') {
+      const existingBinding = user.customer_company_id ? '客户' : '其他供应商';
+      throw new AppError(
+        `邮箱 ${email} 已绑定${existingBinding}，请先解除绑定后再开通伙伴`,
+        409,
+      );
     } else {
       throw new AppError(
         `邮箱 ${email} 已是 ${user.role} 账号，请换邮箱或先解绑后再开通伙伴`,

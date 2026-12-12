@@ -9,6 +9,8 @@ import authRoutes from './routes/auth.js';
 import customerRoutes from './routes/customer.js';
 import adminRoutes from './routes/admin.js';
 import frdRoutes from './routes/frd.js';
+import auctionRoutes from './routes/auction.js';
+import uploadsRoutes from './routes/uploads.js';
 
 const app = express();
 app.set('etag', false);
@@ -22,15 +24,18 @@ app.use('/api', (_req, res, next) => {
   next();
 });
 app.use('/uploads', express.static(config.uploadDir));
+app.use('/uploads', uploadsRoutes);
 
 app.get('/api/health', (_req, res) => {
   res.json({ code: 0, message: 'ok', data: { service: 'comprix-api' } });
 });
 
 app.use('/api', authRoutes);
+app.use('/api/uploads', uploadsRoutes);
 app.use('/api/customer', customerRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/frd', frdRoutes);
+app.use('/api/auction', auctionRoutes);
 
 app.use(errorHandler);
 
@@ -124,6 +129,27 @@ async function ensureColumn(table, column, addSql) {
     console.log(`[schema] added ${table}.${column}`);
   } catch (e) {
     console.warn(`[schema] ensure ${table}.${column}:`, e.message);
+  }
+}
+
+async function dropColumnIfExists(table, column) {
+  const [rows] = await sequelize.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+    { replacements: [table, column] },
+  );
+  if (!rows?.length) return;
+
+  try {
+    await sequelize.query(`ALTER TABLE \`${table}\` DROP COLUMN \`${column}\``);
+    console.log(`[schema] dropped ${table}.${column}`);
+  } catch (error) {
+    const [remaining] = await sequelize.query(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+      { replacements: [table, column] },
+    );
+    if (remaining?.length) throw error;
   }
 }
 
@@ -321,10 +347,72 @@ async function start() {
   await pruneDuplicateUserPhoneIndexes();
   // 先补已有表缺列，再 sync：否则会按模型建含新列的 UNIQUE，而列尚不存在
   await ensureFrdColumns();
+  await ensureColumn(
+    'users',
+    'customer_company_id',
+    '`customer_company_id` INT UNSIGNED NULL',
+  );
+  await ensureColumn(
+    'suppliers',
+    'settlement_unit_price',
+    '`settlement_unit_price` DECIMAL(14,4) NULL',
+  );
+  await ensureColumn(
+    'suppliers',
+    'status',
+    "`status` ENUM('active','inactive') NOT NULL DEFAULT 'active'",
+  );
+  await ensureColumn(
+    'auction_deals',
+    'started_at',
+    '`started_at` DATETIME NULL',
+  );
+  await ensureColumn(
+    'auction_deals',
+    'customer_company_id',
+    '`customer_company_id` INT UNSIGNED NULL',
+  );
+  await ensureColumn(
+    'auction_deals',
+    'listing_platform_id',
+    '`listing_platform_id` INT UNSIGNED NULL',
+  );
+  await ensureColumn(
+    'auction_deals',
+    'auction_method',
+    "`auction_method` ENUM('总价拍卖','单价拍卖') NULL",
+  );
+  await ensureColumn(
+    'auction_deals',
+    'usage_period_months',
+    '`usage_period_months` INT UNSIGNED NULL',
+  );
+  await dropColumnIfExists('auction_deals', 'card_model');
+  await ensureModifyColumn(
+    'auction_deals',
+    'customer_user_id',
+    '`customer_user_id` INT UNSIGNED NULL',
+  );
+  await ensureColumn('auction_deals', 'cancelled_at', '`cancelled_at` DATETIME NULL');
+  await ensureColumn('auction_deals', 'refunded_at', '`refunded_at` DATETIME NULL');
+  await ensureColumn('auction_deals', 'disputed_at', '`disputed_at` DATETIME NULL');
   // 默认不 alter：避免 FK/UNIQUE 无限叠加。需要改表时用 npm run db:sync 或 DB_SYNC_ALTER=1
   const alter = process.env.DB_SYNC_ALTER === '1';
   await sequelize.sync(alter ? { alter: true } : undefined);
   await ensureFrdPostSync();
+  const { Listing } = await import('./models/index.js');
+  const listingCount = await Listing.count();
+  if (listingCount === 0) {
+    console.log('[seed-listings] no listings found; initializing sample listings');
+    const { execFileSync } = await import('node:child_process');
+    const { fileURLToPath } = await import('node:url');
+    const { dirname, join } = await import('node:path');
+    const scriptsDir = dirname(fileURLToPath(import.meta.url));
+    execFileSync(process.execPath, [join(scriptsDir, '../scripts/seed-listings.js')], {
+      stdio: 'inherit',
+      env: process.env,
+    });
+  }
   const { startFrdScheduler } = await import('./jobs/scheduler.js');
   startFrdScheduler();
   // 日切后自动补齐今日行情，避免大厅空价

@@ -21,7 +21,7 @@ const busy = ref(false);
 
 onMounted(() => {
   if (isLoggedIn.value) {
-    router.replace(route.query.redirect || '/mine');
+    router.replace(route.query.redirect || '/listings');
   }
 });
 
@@ -70,7 +70,7 @@ async function submitLogin() {
       body,
     });
     setAuth(res.data.token, res.data.user);
-    router.replace(route.query.redirect || '/mine');
+    router.replace(route.query.redirect || '/listings');
   } catch (e) {
     err.value = e.message;
   } finally {
@@ -99,7 +99,7 @@ async function submitRegister() {
       },
     });
     setAuth(res.data.token, res.data.user);
-    router.replace(route.query.redirect || '/mine');
+    router.replace(route.query.redirect || '/listings');
   } catch (e) {
     err.value = e.message;
   } finally {
@@ -140,48 +140,48 @@ function onSubmit() {
 </script>
 
 <template>
-  <div class="mx-auto max-w-md px-4 py-8 sm:py-12">
-    <div class="border-b border-slate-700 pb-4">
-      <h1 class="page-title">
+  <div class="login-page">
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="login-brand-mark" aria-hidden="true"></span>
+        <span class="login-brand-name">CompriX</span>
+      </div>
+      <h1 class="login-title">
         {{ mode === 'login' ? '登录' : mode === 'register' ? '注册' : '重置密码' }}
       </h1>
-      <p class="page-desc">
+      <p class="login-desc">
         {{
           mode === 'login'
-            ? '支持邮箱或手机号 + 密码登录。'
-            : '注册/重置使用邮箱验证码。开发环境验证码见提示（默认 123456）。'
+            ? '支持邮箱或手机号及密码登录。'
+            : '使用邮箱验证码完成注册或重置密码。'
         }}
       </p>
-    </div>
 
-    <div class="mt-4 flex gap-1 overflow-x-auto text-sm">
+    <div class="login-tabs">
       <button
         type="button"
-        class="tap-target shrink-0 rounded px-3 py-2"
-        :class="mode === 'login' ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400'"
+        :class="{ active: mode === 'login' }"
         @click="switchMode('login')"
       >
         登录
       </button>
       <button
         type="button"
-        class="tap-target shrink-0 rounded px-3 py-2"
-        :class="mode === 'register' ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400'"
+        :class="{ active: mode === 'register' }"
         @click="switchMode('register')"
       >
         注册
       </button>
       <button
         type="button"
-        class="tap-target shrink-0 rounded px-3 py-2"
-        :class="mode === 'forgot' ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400'"
+        :class="{ active: mode === 'forgot' }"
         @click="switchMode('forgot')"
       >
         忘记密码
       </button>
     </div>
 
-    <form class="panel mt-4 space-y-4 p-5" @submit.prevent="onSubmit">
+    <form class="login-form space-y-4" @submit.prevent="onSubmit">
       <label class="field-label">
         {{ mode === 'login' ? '邮箱或手机号' : '邮箱' }}
         <input
@@ -216,7 +216,7 @@ function onSubmit() {
           v-model="password"
           type="password"
           class="mt-1.5 w-full"
-          autocomplete="current-password"
+          :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
           minlength="8"
           required
         />
@@ -245,13 +245,13 @@ function onSubmit() {
         </label>
         <label class="field-label">
           了解渠道
-          <select v-model="source" class="mt-1.5 w-full font-mono">
-            <option value="friend">朋友推荐</option>
-            <option value="partner">合作伙伴</option>
-            <option value="sales">销售触达</option>
-            <option value="event">活动/展会</option>
-            <option value="other">其他</option>
-          </select>
+          <el-select v-model="source" class="mt-1.5 w-full">
+            <el-option label="朋友推荐" value="friend" />
+            <el-option label="合作伙伴" value="partner" />
+            <el-option label="销售触达" value="sales" />
+            <el-option label="活动/展会" value="event" />
+            <el-option label="其他" value="other" />
+          </el-select>
         </label>
         <label class="field-label">
           邀请码（选填）
@@ -259,8 +259,8 @@ function onSubmit() {
         </label>
       </template>
 
-      <p v-if="msg" class="text-sm text-slate-400">{{ msg }}</p>
-      <p v-if="err" class="text-sm text-red-400">{{ err }}</p>
+      <p v-if="msg" class="login-message" role="status">{{ msg }}</p>
+      <p v-if="err" class="login-error" role="alert">{{ err }}</p>
       <button type="submit" class="btn-primary w-full" :disabled="busy">
         {{
           busy
@@ -273,6 +273,40 @@ function onSubmit() {
         }}
       </button>
     </form>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(900px 420px at 20% 0%, rgba(37, 99, 235, 0.08), transparent 55%),
+    radial-gradient(700px 360px at 90% 100%, rgba(245, 158, 11, 0.07), transparent 50%),
+    linear-gradient(160deg, #eef1f6 0%, #e8edf5 45%, #f0f2f5 100%);
+}
+.login-card {
+  width: min(400px, 100%);
+  padding: 32px 28px 28px;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 16px 48px rgba(15, 23, 42, 0.1);
+}
+.login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.login-brand-mark { width: 4px; height: 18px; border-radius: 1px; background: #f59e0b; }
+.login-brand-name { color: #111827; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 15px; font-weight: 600; letter-spacing: .14em; }
+.login-title { margin: 18px 0 6px; color: #111827; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.login-desc { margin: 0 0 22px; color: #6b7280; font-size: 13px; line-height: 1.5; }
+.login-tabs { display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 1px solid #ebeef5; }
+.login-tabs button { padding: 10px 12px; color: #6b7280; font-size: 14px; }
+.login-tabs button.active { color: #2563eb; box-shadow: inset 0 -2px #2563eb; }
+.login-form .field-label { color: #374151; font-size: 14px; font-weight: 400; text-transform: none; letter-spacing: normal; }
+.login-message { color: #15803d; font-size: 14px; }
+.login-error { color: #dc2626; font-size: 14px; }
+@media (max-width: 480px) { .login-page { padding: 16px; } .login-card { padding: 28px 20px; } }
+</style>
 

@@ -263,16 +263,16 @@ async function submit() {
         <template v-if="step === 1">
           <label class="field-label">
             SKU
-            <select v-model="form.sku_id" class="mt-1.5 w-full font-mono">
-              <option v-for="s in skus" :key="s.id" :value="s.id">{{ s.name }}（{{ s.unit }}）</option>
-            </select>
+            <el-select v-model="form.sku_id" class="mt-1.5 w-full">
+              <el-option v-for="s in skus" :key="s.id" :label="`${s.name}（${s.unit}）`" :value="s.id" />
+            </el-select>
           </label>
 
           <label class="field-label">
             交付区域
-            <select v-model="form.region" class="mt-1.5 w-full font-mono">
-              <option v-for="r in regions" :key="r.code" :value="r.code">{{ r.name }}</option>
-            </select>
+            <el-select v-model="form.region" class="mt-1.5 w-full">
+              <el-option v-for="r in regions" :key="r.code" :label="r.name" :value="r.code" />
+            </el-select>
           </label>
 
           <label class="field-label">
@@ -351,13 +351,13 @@ async function submit() {
           </label>
           <label class="field-label">
             预算区间（选填）
-            <select v-model="form.budget_range" class="mt-1.5 w-full">
-              <option value="">暂不确定</option>
-              <option value="5万以内">5 万以内</option>
-              <option value="5-20万">5–20 万</option>
-              <option value="20-50万">20–50 万</option>
-              <option value="50万以上">50 万以上</option>
-            </select>
+            <el-select v-model="form.budget_range" class="mt-1.5 w-full">
+              <el-option label="暂不确定" value="" />
+              <el-option label="5 万以内" value="5万以内" />
+              <el-option label="5–20 万" value="5-20万" />
+              <el-option label="20–50 万" value="20-50万" />
+              <el-option label="50 万以上" value="50万以上" />
+            </el-select>
           </label>
           <label class="field-label">
             备注

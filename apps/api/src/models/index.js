@@ -1,5 +1,13 @@
 import { DataTypes } from 'sequelize';
 import { sequelize } from '../config/database.js';
+import {
+  AuctionDeal,
+  AuctionEvent,
+  AuctionAttachment,
+  AuctionUsage,
+  AuctionSettlement,
+} from './auction-models.js';
+export { AuctionDeal, AuctionEvent, AuctionAttachment, AuctionUsage, AuctionSettlement };
 
 export const User = sequelize.define(
   'User',
@@ -19,10 +27,23 @@ export const User = sequelize.define(
       type: DataTypes.ENUM('friend', 'partner', 'sales', 'event', 'other'),
       allowNull: true,
     },
+    customer_company_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
     supplier_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
     blacklisted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   },
   { tableName: 'users' },
+);
+
+export const CustomerCompany = sequelize.define(
+  'CustomerCompany',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    name: { type: DataTypes.STRING(200), allowNull: false },
+    credit_code: { type: DataTypes.STRING(18), allowNull: true, unique: true },
+    contact_name: { type: DataTypes.STRING(100), allowNull: true },
+    contact_phone: { type: DataTypes.STRING(50), allowNull: true },
+  },
+  { tableName: 'customer_companies' },
 );
 
 export const Sku = sequelize.define(
@@ -60,6 +81,12 @@ export const Supplier = sequelize.define(
     skus: { type: DataTypes.STRING(500), allowNull: true },
     price_style: { type: DataTypes.STRING(50), allowNull: true },
     reliability: { type: DataTypes.STRING(50), allowNull: true },
+    settlement_unit_price: { type: DataTypes.DECIMAL(14, 4), allowNull: true },
+    status: {
+      type: DataTypes.ENUM('active', 'inactive'),
+      allowNull: false,
+      defaultValue: 'active',
+    },
     note: { type: DataTypes.TEXT, allowNull: true },
   },
   { tableName: 'suppliers' },
@@ -574,10 +601,39 @@ PartnerApplication.belongsTo(User, { foreignKey: 'reviewed_by', as: 'reviewer' }
 MtmStatement.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
 User.hasMany(MtmStatement, { foreignKey: 'user_id', as: 'mtm_statements' });
 
+CustomerCompany.hasMany(User, { foreignKey: 'customer_company_id', as: 'accounts' });
+User.belongsTo(CustomerCompany, { foreignKey: 'customer_company_id', as: 'customer_company' });
 User.belongsTo(Supplier, { foreignKey: 'supplier_id', as: 'supplier' });
+
+export { ListingPlatform, Listing, ListingChannel } from './listing-models.js';
+import { ListingPlatform, Listing, ListingChannel } from './listing-models.js';
+
+Listing.belongsTo(Sku, { foreignKey: 'sku_id', as: 'sku' });
+Listing.belongsTo(Supplier, { foreignKey: 'supplier_id', as: 'supplier' });
+Listing.hasMany(ListingChannel, { foreignKey: 'listing_id', as: 'channels' });
+ListingChannel.belongsTo(Listing, { foreignKey: 'listing_id', as: 'listing' });
+ListingChannel.belongsTo(ListingPlatform, { foreignKey: 'platform_id', as: 'platform' });
+ListingPlatform.hasMany(ListingChannel, { foreignKey: 'platform_id', as: 'channels' });
+
+AuctionDeal.belongsTo(User, { foreignKey: 'customer_user_id', as: 'customer' });
+AuctionDeal.belongsTo(Supplier, { foreignKey: 'provider_id', as: 'provider' });
+AuctionDeal.belongsTo(ListingPlatform, { foreignKey: 'listing_platform_id', as: 'listing_platform' });
+AuctionDeal.belongsTo(User, { foreignKey: 'created_by', as: 'creator' });
+AuctionDeal.hasMany(AuctionEvent, { foreignKey: 'deal_id', as: 'events' });
+AuctionDeal.hasMany(AuctionAttachment, { foreignKey: 'deal_id', as: 'attachments' });
+AuctionDeal.hasMany(AuctionUsage, { foreignKey: 'deal_id', as: 'usages' });
+AuctionDeal.hasMany(AuctionSettlement, { foreignKey: 'deal_id', as: 'settlements' });
+AuctionEvent.belongsTo(AuctionDeal, { foreignKey: 'deal_id', as: 'deal' });
+AuctionEvent.belongsTo(User, { foreignKey: 'operator_id', as: 'operator' });
+AuctionEvent.hasMany(AuctionAttachment, { foreignKey: 'event_id', as: 'attachments' });
+AuctionAttachment.belongsTo(AuctionDeal, { foreignKey: 'deal_id', as: 'deal' });
+AuctionAttachment.belongsTo(AuctionEvent, { foreignKey: 'event_id', as: 'event' });
+AuctionUsage.belongsTo(AuctionDeal, { foreignKey: 'deal_id', as: 'deal' });
+AuctionSettlement.belongsTo(AuctionDeal, { foreignKey: 'deal_id', as: 'deal' });
 
 export const models = {
   User,
+  CustomerCompany,
   Sku,
   Supplier,
   ReferencePrice,
@@ -611,4 +667,12 @@ export const models = {
   CrmNote,
   PartnerApplication,
   MtmStatement,
+  ListingPlatform,
+  Listing,
+  ListingChannel,
+  AuctionDeal,
+  AuctionEvent,
+  AuctionAttachment,
+  AuctionUsage,
+  AuctionSettlement,
 };
