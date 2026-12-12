@@ -14,22 +14,29 @@ const logo = `${import.meta.env.BASE_URL}favicon.png`;
 const groups = [
   { title: '标的与交易', icon: 'chart', items: [
     { to: '/listings', label: '标的列表', icon: 'tag', names: ['listings'] },
-    { to: '/indices', label: '价格指数', icon: 'trend', names: ['indices'] },
-    { to: '/spot', label: '现货交易', icon: 'swap', names: ['spot'] },
-    { to: '/rfq', label: '发起询价', icon: 'message', names: ['rfq', 'rfq-success'] },
+    /*
+     * 暂时隐藏的客户端模块；路由保持不变。
+     * { to: '/indices', label: '价格指数', icon: 'trend', names: ['indices'] },
+     * { to: '/spot', label: '现货交易', icon: 'swap', names: ['spot'] },
+     * { to: '/rfq', label: '发起询价', icon: 'message', names: ['rfq', 'rfq-success'] },
+     */
   ] },
   { title: '我的业务', icon: 'layers', items: [
     { to: '/auction-deals', label: '我的交易', icon: 'deal', names: ['auction-deals', 'auction-deal-detail'] },
-    { to: '/mine', label: '我的订单', icon: 'order', names: ['mine', 'rfq-detail', 'order-detail'] },
-    { to: '/forwards', label: '预售 / 持仓', icon: 'layers', names: ['forwards'] },
-    { to: '/rights', label: '权益', icon: 'shield', names: ['rights'] },
-    { to: '/bills', label: '账单', icon: 'receipt', names: ['bills'] },
-    { to: '/console', label: '控制台', icon: 'dashboard', names: ['console'] },
+    /*
+     * { to: '/mine', label: '我的订单', icon: 'order', names: ['mine', 'rfq-detail', 'order-detail'] },
+     * { to: '/forwards', label: '预售 / 持仓', icon: 'layers', names: ['forwards'] },
+     * { to: '/rights', label: '权益', icon: 'shield', names: ['rights'] },
+     * { to: '/bills', label: '账单', icon: 'receipt', names: ['bills'] },
+     * { to: '/console', label: '控制台', icon: 'dashboard', names: ['console'] },
+     */
   ] },
+  /*
   { title: '其他', icon: 'info', items: [
     { to: '/account', label: '账号设置', icon: 'user', names: ['account'] },
     { to: '/about', label: '服务保障', icon: 'info', names: ['about'] },
   ] },
+  */
 ];
 const visibleGroups = computed(() => {
   if (user.value?.role !== 'partner') return groups;

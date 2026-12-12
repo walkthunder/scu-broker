@@ -25,38 +25,41 @@ const menuGroups = [
     icon: Odometer,
     items: [{ path: '/', label: 'Dashboard' }],
   },
-  {
-    title: '行情与指数',
-    icon: TrendCharts,
-    items: [
-      { path: '/skus', label: 'SKU 管理' },
-      { path: '/prices', label: '参考价管理' },
-      { path: '/indices', label: '价格指数' },
-      { path: '/price-discovery', label: '价格发现 FRD' },
-    ],
-  },
-  {
-    title: '远期与交割',
-    icon: Coin,
-    items: [
-      { path: '/forwards', label: '远期/预售台' },
-      { path: '/rights', label: '认购/认沽' },
-      { path: '/settlement-bills', label: '远期结算' },
-      { path: '/delivery', label: '实物交割' },
-      { path: '/risk', label: '风控与作业' },
-      { path: '/partners', label: '伙伴入驻' },
-    ],
-  },
-  {
-    title: '现货运营',
-    icon: Shop,
-    items: [
-      { path: '/rfqs', label: '询价管理' },
-      { path: '/orders', label: '订单管理' },
-      { path: '/finance', label: '财务管理' },
-      { path: '/crm', label: '销售 CRM' },
-    ],
-  },
+  /*
+   * 临时隐藏以下后台导航分组；页面路由和后台接口保持不变。
+   * {
+   *   title: '行情与指数',
+   *   icon: TrendCharts,
+   *   items: [
+   *     { path: '/skus', label: 'SKU 管理' },
+   *     { path: '/prices', label: '参考价管理' },
+   *     { path: '/indices', label: '价格指数' },
+   *     { path: '/price-discovery', label: '价格发现 FRD' },
+   *   ],
+   * },
+   * {
+   *   title: '远期与交割',
+   *   icon: Coin,
+   *   items: [
+   *     { path: '/forwards', label: '远期/预售台' },
+   *     { path: '/rights', label: '认购/认沽' },
+   *     { path: '/settlement-bills', label: '远期结算' },
+   *     { path: '/delivery', label: '实物交割' },
+   *     { path: '/risk', label: '风控与作业' },
+   *     { path: '/partners', label: '伙伴入驻' },
+   *   ],
+   * },
+   * {
+   *   title: '现货运营',
+   *   icon: Shop,
+   *   items: [
+   *     { path: '/rfqs', label: '询价管理' },
+   *     { path: '/orders', label: '订单管理' },
+   *     { path: '/finance', label: '财务管理' },
+   *     { path: '/crm', label: '销售 CRM' },
+   *   ],
+   * },
+   */
   {
     title: '用户管理',
     icon: UserFilled,
@@ -73,14 +76,16 @@ const menuGroups = [
       { path: '/listing-platforms', label: '挂牌渠道' },
     ],
   },
-  {
-    title: '内容',
-    icon: Document,
-    items: [
-      { path: '/announcements', label: '通告管理' },
-      { path: '/deal-feeds', label: '成交动态' },
-    ],
-  },
+  /*
+   * {
+   *   title: '内容',
+   *   icon: Document,
+   *   items: [
+   *     { path: '/announcements', label: '通告管理' },
+   *     { path: '/deal-feeds', label: '成交动态' },
+   *   ],
+   * },
+   */
 ];
 
 const activeGroup = computed(() =>
