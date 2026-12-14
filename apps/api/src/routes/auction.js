@@ -913,6 +913,8 @@ router.post('/deals/:id/settlements', ...staff, async (req, res, next) => {
   try {
     const deal = await AuctionDeal.findByPk(req.params.id);
     if (!deal) throw new AppError('交易不存在', 404);
+    // 结算仅可从「已核销」经专用流程创建，禁止从待开拍/竞价中等早期状态直接跳到结算
+    if (deal.status !== '已核销') throw new AppError('仅已核销交易可创建结算单');
     const { usage_id: usageId, unit_price: unitPrice, tax_note: taxNote } = req.body || {};
     const usage = await AuctionUsage.findOne({ where: { id: usageId, deal_id: deal.id, status: 'confirmed' } });
     if (!usage) throw new AppError('请先选择已确认的用量记录');
@@ -951,6 +953,8 @@ router.post('/deals/:id/settlements/:settlementId/confirm', ...staff, async (req
       await transaction.commit();
       return ok(res, settlement);
     }
+    // 与常规状态机一致：结算确认只能从「已核销」推进到「已结算」
+    if (deal.status !== '已核销') throw new AppError('仅已核销交易可确认结算');
     await settlement.update({ status: 'confirmed', confirmed_by: req.user.id, settled_at: new Date() }, { transaction });
     await deal.update({
       status: '已结算',
