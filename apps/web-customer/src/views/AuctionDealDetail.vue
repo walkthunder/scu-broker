@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api';
+import { auctionStatusLabel } from '../auction-status';
 
 const route = useRoute();
 const router = useRouter();
@@ -81,7 +82,7 @@ async function download(attachment) {
           <h1 class="page-title">{{ deal.title }}</h1>
           <p class="page-desc">{{ deal.dcu_amount || '—' }} DCU</p>
         </div>
-        <span class="auction-status">{{ deal.status }}</span>
+        <span class="auction-status">{{ auctionStatusLabel(deal.status) }}</span>
       </header>
 
       <div class="detail-grid">
@@ -131,7 +132,7 @@ async function download(attachment) {
             <li v-for="event in deal.events || []" :key="event.id">
               <span class="timeline-dot" />
               <time>{{ fmt(event.occurred_at) }}</time>
-              <strong>{{ event.to_status || '更正' }}</strong>
+              <strong>{{ event.to_status ? auctionStatusLabel(event.to_status) : '更正' }}</strong>
             </li>
           </ol>
         </aside>

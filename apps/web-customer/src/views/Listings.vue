@@ -1,26 +1,14 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { api } from '../api';
+import { AUCTION_STATUS_CODES, auctionStatusLabel } from '../auction-status';
 
 const deals = ref([]);
 const loading = ref(true);
 const error = ref('');
 const filters = ref({ status: '', platform: '', keyword: '' });
 const appliedFilters = ref({ status: '', platform: '', keyword: '' });
-const statuses = [
-  '待开拍',
-  '竞价中',
-  '已成交',
-  '流拍',
-  '已付款',
-  '已交付',
-  '使用中',
-  '待核销',
-  '已核销',
-  '已结算',
-  '已退款',
-  '争议',
-];
+const statuses = AUCTION_STATUS_CODES.filter((status) => status !== 'cancelled');
 const platforms = computed(() => {
   const unique = new Map();
   for (const deal of deals.value) {
@@ -110,7 +98,7 @@ onMounted(load);
     <form class="listings-filters" @submit.prevent="submitFilters">
       <el-select v-model="filters.status" aria-label="筛选交易状态" clearable placeholder="全部状态">
         <el-option label="全部状态" value="" />
-        <el-option v-for="item in statuses" :key="item" :label="item" :value="item" />
+        <el-option v-for="item in statuses" :key="item" :label="auctionStatusLabel(item)" :value="item" />
       </el-select>
       <el-select v-model="filters.platform" aria-label="筛选挂牌机构" clearable placeholder="全部挂牌机构">
         <el-option label="全部挂牌机构" value="" />
@@ -141,7 +129,7 @@ onMounted(load);
                 <small v-if="deal.deal_price != null">成交 {{ money(deal.deal_price) }}<template v-if="deal.deal_at"> · {{ date(deal.deal_at) }}</template></small>
                 <small v-if="deal.deposit != null">保证金 {{ money(deal.deposit) }}</small>
               </td>
-              <td><span class="listing-tag">{{ deal.status }}</span></td>
+              <td><span class="listing-tag">{{ auctionStatusLabel(deal.status) }}</span></td>
               <td><a v-if="safeUrl(deal.source_url)" :href="safeUrl(deal.source_url)" target="_blank" rel="noopener noreferrer">前往查看 ↗</a><span v-else>—</span></td>
             </tr>
           </tbody>

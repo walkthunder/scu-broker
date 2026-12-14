@@ -65,13 +65,9 @@ async function save() {
 </script>
 
 <template>
-  <div>
+  <div class="platform-page">
     <div class="page-head">
       <h2>挂牌渠道</h2>
-      <p class="page-desc">持牌机构主数据。平台名称与合作以实际签署为准；竞价在各机构场内独立完成。</p>
-    </div>
-
-    <div style="margin-bottom: 16px">
       <el-button type="primary" @click="open(null)">新增机构</el-button>
     </div>
 
@@ -128,3 +124,8 @@ async function save() {
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.platform-page { display: grid; gap: 16px; }
+.platform-page .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 0; }
+</style>

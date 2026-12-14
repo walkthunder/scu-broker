@@ -22,6 +22,24 @@ import { deleteObject, getObjectStream, isOssObjectKey, uploadObject } from '../
 const router = Router();
 const staff = [authRequired, requireRoles('broker', 'admin')];
 const AUCTION_METHODS = ['总价拍卖', '单价拍卖'];
+const STATUS_CODE_TO_VALUE = Object.freeze({
+  pending_auction: '待开拍',
+  bidding: '竞价中',
+  sold: '已成交',
+  unsold: '流拍',
+  paid: '已付款',
+  delivered: '已交付',
+  in_use: '使用中',
+  pending_writeoff: '待核销',
+  written_off: '已核销',
+  settled: '已结算',
+  cancelled: '已取消',
+  refunded: '已退款',
+  disputed: '争议',
+});
+const STATUS_VALUE_TO_CODE = Object.freeze(
+  Object.fromEntries(Object.entries(STATUS_CODE_TO_VALUE).map(([code, value]) => [value, code])),
+);
 
 export const TRANSITIONS = {
   待开拍: ['竞价中', '已取消'],
@@ -38,6 +56,34 @@ export const TRANSITIONS = {
   已退款: [],
   争议: [],
 };
+
+function toDatabaseStatus(code, label = '交易状态') {
+  if (code == null || code === '') return code;
+  if (!Object.hasOwn(STATUS_CODE_TO_VALUE, code)) throw new AppError(`${label}无效`);
+  return STATUS_CODE_TO_VALUE[code];
+}
+
+function toApiStatus(value) {
+  if (value == null || value === '') return value;
+  if (!Object.hasOwn(STATUS_VALUE_TO_CODE, value)) throw new Error(`拍卖交易状态缺少 API 代码: ${value}`);
+  return STATUS_VALUE_TO_CODE[value];
+}
+
+function formatEventStatuses(event) {
+  const json = event.toJSON ? event.toJSON() : event;
+  return {
+    ...json,
+    from_status: toApiStatus(json.from_status),
+    to_status: toApiStatus(json.to_status),
+  };
+}
+
+const API_TRANSITIONS = Object.freeze(
+  Object.fromEntries(Object.entries(TRANSITIONS).map(([fromStatus, toStatuses]) => [
+    toApiStatus(fromStatus),
+    toStatuses.map(toApiStatus),
+  ])),
+);
 
 const dealInclude = [
   { model: User, as: 'customer', attributes: ['id', 'name', 'company_name', 'email', 'phone'] },
@@ -81,7 +127,7 @@ function dealOwnerWhere(req) {
 }
 
 function formatCustomerEvent(event) {
-  const json = event.toJSON ? event.toJSON() : event;
+  const json = formatEventStatuses(event);
   return {
     id: json.id,
     from_status: json.from_status,
@@ -154,7 +200,12 @@ function formatDeal(deal, {
   customerView = false,
 } = {}) {
   const json = deal.toJSON();
+  json.status = toApiStatus(json.status);
+  json.dispute_from_status = toApiStatus(json.dispute_from_status);
   delete json.customer_company_id;
+  json.events = (json.events || []).map((event) => (
+    includePrivate ? formatEventStatuses(event) : event
+  ));
   if (supplierView) {
     delete json.customer_user_id;
     delete json.created_by;
@@ -360,7 +411,7 @@ router.get('/admin/providers', ...staff, async (_req, res, next) => {
 // 状态转换表单一来源：前端从此处读取，避免多处硬编码漂移（M-4）
 router.get('/transitions', authRequired, async (_req, res, next) => {
   try {
-    ok(res, TRANSITIONS);
+    ok(res, API_TRANSITIONS);
   } catch (error) {
     next(error);
   }
@@ -414,7 +465,7 @@ router.get('/listings', authRequired, async (req, res, next) => {
         auction_start_at: row.auction_start_at,
         auction_end_at: row.auction_end_at,
         deal_at: row.deal_at,
-        status: row.status,
+        status: toApiStatus(row.status),
         listing_platform: row.listing_platform,
       };
     }));
@@ -432,8 +483,7 @@ function escapeLike(value) {
 function buildDealWhere(req) {
   const where = dealOwnerWhere(req);
   if (req.query.status) {
-    if (!Object.hasOwn(TRANSITIONS, req.query.status)) throw new AppError('交易状态无效');
-    where.status = req.query.status;
+    where.status = toDatabaseStatus(req.query.status);
   }
   if (req.query.source) {
     if (!['jd', 'ali', 'other'].includes(req.query.source)) throw new AppError('来源平台无效');
@@ -523,7 +573,7 @@ router.get('/deals/:id/events', authRequired, async (req, res, next) => {
       order: [['occurred_at', 'ASC'], ['id', 'ASC']],
     });
     ok(res, isStaff(req)
-      ? events
+      ? events.map(formatEventStatuses)
       : events.filter(isCustomerTimelineEvent).map(formatCustomerEvent));
   } catch (error) {
     next(error);
@@ -632,7 +682,7 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
     const deal = await AuctionDeal.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!deal) throw new AppError('交易不存在', 404);
     const {
-      to_status: toStatus,
+      to_status: requestedToStatus,
       version,
       occurred_at: occurredAt,
       remark,
@@ -640,6 +690,7 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       customer_visible: customerVisible,
       customer_contract: customerContract,
     } = req.body || {};
+    const toStatus = toDatabaseStatus(requestedToStatus, '目标交易状态');
     if (version !== undefined && Number(version) !== deal.version) throw new AppError('交易已被其他运营更新，请刷新后重试', 409);
     // 事件时间统一解析并做时序校验，防止倒填未来或早于交易创建时间（L-3）
     const eventTime = validateDate(occurredAt, '发生时间') || new Date();
@@ -759,11 +810,16 @@ router.post('/deals/:id/corrections', ...staff, async (req, res, next) => {
   try {
     const deal = await AuctionDeal.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!deal) throw new AppError('交易不存在', 404);
-    const { event_id: eventId, reason, corrected_status: correctedStatus, correction_data: correctionData } = req.body || {};
+    const {
+      event_id: eventId,
+      reason,
+      corrected_status: requestedCorrectedStatus,
+      correction_data: correctionData,
+    } = req.body || {};
+    const correctedStatus = toDatabaseStatus(requestedCorrectedStatus, '更正状态');
     if (!eventId || !String(reason || '').trim()) throw new AppError('请选择原事件并填写更正原因');
     const original = await AuctionEvent.findOne({ where: { id: eventId, deal_id: deal.id }, transaction });
     if (!original) throw new AppError('原事件不存在');
-    if (correctedStatus && !Object.hasOwn(TRANSITIONS, correctedStatus)) throw new AppError('更正状态无效');
     if (correctedStatus) {
       await deal.update({ status: correctedStatus, version: deal.version + 1 }, { transaction });
     }
@@ -781,7 +837,7 @@ router.post('/deals/:id/corrections', ...staff, async (req, res, next) => {
       operator_id: req.user.id,
     }, { transaction });
     await transaction.commit();
-    ok(res, event);
+    ok(res, formatEventStatuses(event));
   } catch (error) {
     await transaction.rollback();
     next(error);
@@ -947,7 +1003,7 @@ router.post('/deals/:id/usages/:usageId/writeoff', ...staff, async (req, res, ne
       operator_id: req.user.id,
     }, { transaction });
     await transaction.commit();
-    ok(res, { usage, deal_id: deal.id, status: '已核销' });
+    ok(res, { usage, deal_id: deal.id, status: toApiStatus('已核销') });
   } catch (error) {
     await transaction.rollback();
     next(error);
@@ -1032,7 +1088,10 @@ router.get('/export', authRequired, async (req, res, next) => {
     if (isSupplier(req)) columns.splice(columns.indexOf('customer_name_snapshot'), 1);
     const csv = [
       columns.join(','),
-      ...rows.map((row) => columns.map((field) => `"${String(row[field] ?? '').replaceAll('"', '""')}"`).join(',')),
+      ...rows.map((row) => columns.map((field) => {
+        const value = field === 'status' ? toApiStatus(row[field]) : row[field];
+        return `"${String(value ?? '').replaceAll('"', '""')}"`;
+      }).join(',')),
     ].join('\r\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="auction-deals.csv"');

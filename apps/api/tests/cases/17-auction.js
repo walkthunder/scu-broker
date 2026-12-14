@@ -64,7 +64,7 @@ describe('拍卖交易查询与核销', ({ it }) => {
     });
     assertOk(created, 'create auction deal');
     const dealId = created.json.data.id;
-    assertEq(created.json.data.status, '待开拍');
+    assertEq(created.json.data.status, 'pending_auction');
     assertEq(created.json.data.listing_platform.name, platform.name);
     const filteredDeals = await req(`/auction/deals?listing_platform_id=${platform.id}`, {
       headers: auth(admin.token),
@@ -74,20 +74,20 @@ describe('拍卖交易查询与核销', ({ it }) => {
     assert(listedCreatedDeal, 'filter deals by listing platform');
     assertEq(
       new Date(listedCreatedDeal.status_changed_at).getTime(),
-      new Date(created.json.data.events.find((event) => event.to_status === '待开拍').occurred_at).getTime(),
+      new Date(created.json.data.events.find((event) => event.to_status === 'pending_auction').occurred_at).getTime(),
     );
     const selectedStatus = await req('/auction/deals', {
       method: 'POST',
       headers: auth(admin.token),
       body: listingBody(`selected initial status ${Date.now()}`, {
         listing_platform_id: platform.id,
-        status: '竞价中',
+        status: 'bidding',
       }),
     });
     assertOk(selectedStatus, 'create auction deal with selected initial status');
-    assertEq(selectedStatus.json.data.status, '待开拍');
+    assertEq(selectedStatus.json.data.status, 'pending_auction');
     assert(
-      selectedStatus.json.data.events.some((event) => event.to_status === '待开拍'),
+      selectedStatus.json.data.events.some((event) => event.to_status === 'pending_auction'),
       'creation event records default initial status',
     );
 
@@ -99,18 +99,18 @@ describe('拍卖交易查询与核销', ({ it }) => {
     assertOk(unassigned, 'create auction deal without customer or provider');
     assertEq(unassigned.json.data.customer_user_id, null);
     assertEq(unassigned.json.data.provider_id, null);
-    assertEq(unassigned.json.data.status, '待开拍');
+    assertEq(unassigned.json.data.status, 'pending_auction');
 
     const invalidInitialStatus = await req('/auction/deals', {
       method: 'POST',
       headers: auth(admin.token),
       body: listingBody(`invalid initial status ${Date.now()}`, {
         listing_platform_id: platform.id,
-        status: '已结算',
+        status: 'settled',
       }),
     });
     assertOk(invalidInitialStatus, 'create ignores client-provided initial status and uses default');
-    assertEq(invalidInitialStatus.json.data.status, '待开拍');
+    assertEq(invalidInitialStatus.json.data.status, 'pending_auction');
 
     const buyerDeals = await req('/auction/deals', { headers: auth(buyer.token) });
     assertOk(buyerDeals);
@@ -146,7 +146,7 @@ describe('拍卖交易查询与核销', ({ it }) => {
     const cancelledStatus = await req(`/auction/deals/${cancelled.json.data.id}/transition`, {
       method: 'POST',
       headers: auth(admin.token),
-      body: { to_status: '已取消', version: 0, remark: '功能测试取消' },
+      body: { to_status: 'cancelled', version: 0, remark: '功能测试取消' },
     });
     assertOk(cancelledStatus, 'cancel assigned deal');
     const refreshedCustomerListings = await req('/auction/listings', { headers: auth(buyer.token) });
@@ -158,42 +158,42 @@ describe('拍卖交易查询与核销', ({ it }) => {
     const becameBidding = await req(`/auction/deals/${dealId}/transition`, {
       method: 'POST',
       headers: auth(admin.token),
-      body: { to_status: '竞价中', version: 0 },
+      body: { to_status: 'bidding', version: 0 },
     });
     assertOk(becameBidding);
     const invalidTransition = await req(`/auction/deals/${dealId}/transition`, {
       method: 'POST',
       headers: auth(admin.token),
-      body: { to_status: '已成交', version: 1 },
+      body: { to_status: 'sold', version: 1 },
     });
     assert(!invalidTransition.ok, 'transition requires deal price and date');
     const detail = await req(`/auction/deals/${dealId}`, { headers: auth(admin.token) });
     assertOk(detail);
-    assert(detail.json.data.events.some((event) => event.to_status === '竞价中'), 'timeline stores transition');
+    assert(detail.json.data.events.some((event) => event.to_status === 'bidding'), 'timeline stores transition');
     const transitionedDeals = await req('/auction/deals', { headers: auth(admin.token) });
     assertOk(transitionedDeals);
     const listedTransitionedDeal = transitionedDeals.json.data.find((deal) => deal.id === dealId);
     assertEq(
       new Date(listedTransitionedDeal.status_changed_at).getTime(),
-      new Date(detail.json.data.events.find((event) => event.to_status === '竞价中').occurred_at).getTime(),
+      new Date(detail.json.data.events.find((event) => event.to_status === 'bidding').occurred_at).getTime(),
     );
 
     const missingOutbidReason = await req(`/auction/deals/${dealId}/transition`, {
       method: 'POST',
       headers: auth(admin.token),
-      body: { to_status: '流拍', version: 1 },
+      body: { to_status: 'unsold', version: 1 },
     });
     assert(!missingOutbidReason.ok, 'outbid transition requires a reason');
     const becameOutbid = await req(`/auction/deals/${dealId}/transition`, {
       method: 'POST',
       headers: auth(admin.token),
-      body: { to_status: '流拍', version: 1, remark: '竞价未达到保留价' },
+      body: { to_status: 'unsold', version: 1, remark: '竞价未达到保留价' },
     });
     assertOk(becameOutbid, 'outbid transition with reason');
     const noRefundFromOutbid = await req(`/auction/deals/${dealId}/transition`, {
       method: 'POST',
       headers: auth(admin.token),
-      body: { to_status: '已退款', version: 2, remark: '不允许从流拍状态退款' },
+      body: { to_status: 'refunded', version: 2, remark: '不允许从流拍状态退款' },
     });
     assert(!noRefundFromOutbid.ok, 'refund is not allowed from outbid terminal state');
 
@@ -211,14 +211,14 @@ describe('拍卖交易查询与核销', ({ it }) => {
     const disputeDealBidding = await req(`/auction/deals/${disputeDealId}/transition`, {
       method: 'POST',
       headers: auth(admin.token),
-      body: { to_status: '竞价中', version: 0 },
+      body: { to_status: 'bidding', version: 0 },
     });
     assertOk(disputeDealBidding);
     const disputeDealSold = await req(`/auction/deals/${disputeDealId}/transition`, {
       method: 'POST',
       headers: auth(admin.token),
       body: {
-        to_status: '已成交',
+        to_status: 'sold',
         version: 1,
         deal_price: 100,
         deal_at: '2026-01-01T00:00:00',
@@ -230,30 +230,30 @@ describe('拍卖交易查询与核销', ({ it }) => {
     const disputeDealDisputed = await req(`/auction/deals/${disputeDealId}/transition`, {
       method: 'POST',
       headers: auth(admin.token),
-      body: { to_status: '争议', version: 2, remark: '功能测试争议' },
+      body: { to_status: 'disputed', version: 2, remark: '功能测试争议' },
     });
     assertOk(disputeDealDisputed);
     const disputeDealRefunded = await req(`/auction/deals/${disputeDealId}/transition`, {
       method: 'POST',
       headers: auth(admin.token),
-      body: { to_status: '已退款', version: 3, remark: '功能测试退款' },
+      body: { to_status: 'refunded', version: 3, remark: '功能测试退款' },
     });
     assertOk(disputeDealRefunded, 'refund is allowed when resolving dispute');
-    assertEq(disputeDealRefunded.json.data.status, '已退款');
+    assertEq(disputeDealRefunded.json.data.status, 'refunded');
 
     const customerDetail = await req(`/auction/deals/${dealId}`, { headers: auth(buyer.token) });
     assertOk(customerDetail);
     assertEq(customerDetail.json.data.note, undefined);
     const customerTimeline = customerDetail.json.data.events;
-    assert(customerTimeline.some((event) => event.to_status === '竞价中'), 'customer timeline includes non-public status transitions');
-    const customerOutbidEvent = customerTimeline.find((event) => event.to_status === '流拍');
+    assert(customerTimeline.some((event) => event.to_status === 'bidding'), 'customer timeline includes non-public status transitions');
+    const customerOutbidEvent = customerTimeline.find((event) => event.to_status === 'unsold');
     assert(customerOutbidEvent, 'customer timeline includes outbid status');
     assertEq(customerOutbidEvent.remark, null, 'customer timeline hides internal transition remarks');
     assertEq(customerOutbidEvent.customer_visible_remark, undefined, 'customer timeline omits raw public-remark field');
     assertEq(customerOutbidEvent.operator_id, undefined, 'customer timeline omits operator identifiers');
     const customerEvents = await req(`/auction/deals/${dealId}/events`, { headers: auth(buyer.token) });
     assertOk(customerEvents);
-    assert(customerEvents.json.data.some((event) => event.to_status === '竞价中'), 'customer event endpoint includes status transitions');
+    assert(customerEvents.json.data.some((event) => event.to_status === 'bidding'), 'customer event endpoint includes status transitions');
   });
 
   it('PAGE-AUCTION-SETTLE 结算只能从已核销推进', ['PAGE-AUCTION'], async () => {
@@ -294,6 +294,6 @@ describe('拍卖交易查询与核销', ({ it }) => {
     });
     assert(!earlySettlement.ok, 'settlement rejected before 已核销');
     const after = await req(`/auction/deals/${dealId}`, { headers: auth(admin.token) });
-    assertEq(after.json.data.status, '待开拍', 'status unchanged after rejected settlement');
+    assertEq(after.json.data.status, 'pending_auction', 'status unchanged after rejected settlement');
   });
 });

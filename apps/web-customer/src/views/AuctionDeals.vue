@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api';
+import { AUCTION_STATUS_CODES, auctionStatusLabel } from '../auction-status';
 
 const router = useRouter();
 const deals = ref([]);
@@ -9,21 +10,7 @@ const loading = ref(false);
 const error = ref('');
 const filters = ref({ status: '', platform: '', from: '', to: '', keyword: '' });
 const appliedFilters = ref({ status: '', platform: '', from: '', to: '', keyword: '' });
-const statuses = [
-  '待开拍',
-  '竞价中',
-  '已成交',
-  '流拍',
-  '已付款',
-  '已交付',
-  '使用中',
-  '待核销',
-  '已核销',
-  '已结算',
-  '已取消',
-  '已退款',
-  '争议',
-];
+const statuses = AUCTION_STATUS_CODES;
 const platforms = computed(() => {
   const unique = new Map();
   for (const deal of deals.value) {
@@ -109,7 +96,7 @@ onMounted(load);
 
     <form class="auction-toolbar" @submit.prevent="submitFilters">
       <el-select v-model="filters.status" class="auction-filter-select" clearable :teleported="false" :fit-input-width="true" placeholder="全部状态">
-        <el-option v-for="status in statuses" :key="status" :label="status" :value="status" />
+        <el-option v-for="status in statuses" :key="status" :label="auctionStatusLabel(status)" :value="status" />
       </el-select>
       <el-select v-model="filters.platform" class="auction-filter-select" clearable :teleported="false" :fit-input-width="true" placeholder="全部挂牌渠道">
         <el-option v-for="platform in platforms" :key="platform.value" :label="platform.label" :value="platform.value" />
@@ -146,7 +133,7 @@ onMounted(load);
           <template #default="{ row }">{{ money(row.deal_price) }}</template>
         </el-table-column>
         <el-table-column label="状态" width="110">
-          <template #default="{ row }"><el-tag type="primary" effect="light">{{ row.status }}</el-tag></template>
+          <template #default="{ row }"><el-tag type="primary" effect="light">{{ auctionStatusLabel(row.status) }}</el-tag></template>
         </el-table-column>
         <el-table-column label="状态修改时间" width="190">
           <template #default="{ row }">{{ fmt(row.status_changed_at || row.updated_at) }}</template>
