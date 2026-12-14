@@ -32,6 +32,7 @@ import { dashboardForwardStats } from '../services/forward-settle.js';
 import { todayShanghai } from '../utils/market.js';
 import { expirePendingQuotes, ensureDealFeedDraft } from '../services/deal-feed.js';
 import { DealFeed } from '../models/index.js';
+import accountRoutes from './admin-accounts.js';
 
 const router = Router();
 const staff = [authRequired, requireRoles('broker', 'admin')];
@@ -172,7 +173,7 @@ router.get('/dashboard', ...staff, async (_req, res, next) => {
 router.get('/brokers', ...staff, async (_req, res, next) => {
   try {
     const list = await User.findAll({
-      where: { role: { [Op.in]: ['broker', 'admin'] } },
+      where: { role: { [Op.in]: ['broker', 'admin'] }, deleted_at: null },
       attributes: ['id', 'name', 'phone', 'role'],
       order: [['id', 'ASC']],
     });
@@ -186,10 +187,11 @@ router.get('/brokers', ...staff, async (_req, res, next) => {
 router.get('/customer-companies', ...staff, async (_req, res, next) => {
   try {
     const list = await CustomerCompany.findAll({
+      where: { deleted_at: null },
       include: [{
         model: User,
         as: 'accounts',
-        where: { role: 'customer' },
+        where: { role: 'customer', deleted_at: null },
         required: false,
         attributes: ['id', 'name', 'email', 'phone', 'blacklisted', 'customer_company_id'],
       }],
@@ -218,7 +220,11 @@ router.post('/customer-companies', ...staff, async (req, res, next) => {
 router.put('/customer-companies/:id', ...staff, async (req, res, next) => {
   const transaction = await sequelize.transaction();
   try {
-    const company = await CustomerCompany.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+    const company = await CustomerCompany.findOne({
+      where: { id: req.params.id, deleted_at: null },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
     if (!company) throw new AppError('客户不存在', 404);
     const fields = normalizeCustomerCompany(req.body);
     if (normalizedNameKey(company.name) !== normalizedNameKey(fields.name)) {
@@ -250,9 +256,28 @@ router.put('/customer-companies/:id', ...staff, async (req, res, next) => {
   }
 });
 
+router.delete('/customer-companies/:id', ...staff, requireRoles('admin'), async (req, res, next) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const company = await CustomerCompany.findOne({
+      where: { id: req.params.id, deleted_at: null },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!company) throw new AppError('客户不存在', 404);
+    const deletedAt = new Date();
+    await company.update({ deleted_at: deletedAt }, { transaction });
+    await transaction.commit();
+    ok(res, { id: company.id, deleted_at: deletedAt }, '客户已删除');
+  } catch (e) {
+    await transaction.rollback();
+    next(e);
+  }
+});
+
 router.get('/customer-accounts', ...staff, async (req, res, next) => {
   try {
-    const where = { role: 'customer' };
+    const where = { role: 'customer', deleted_at: null };
     if (req.query.unbound === 'true') {
       where.customer_company_id = null;
       where.supplier_id = null;
@@ -272,7 +297,9 @@ router.get('/customer-accounts', ...staff, async (req, res, next) => {
 
 router.post('/customer-companies/:id/accounts', ...staff, async (req, res, next) => {
   try {
-    const company = await CustomerCompany.findByPk(req.params.id);
+    const company = await CustomerCompany.findOne({
+      where: { id: req.params.id, deleted_at: null },
+    });
     if (!company) throw new AppError('客户不存在', 404);
     const email = String(req.body.email || '').trim().toLowerCase() || null;
     const phone = String(req.body.phone || '').trim() || null;
@@ -316,7 +343,10 @@ router.put('/customer-accounts/:id/company', ...staff, async (req, res, next) =>
     let company = null;
     if (companyId != null) {
       if (!Number.isInteger(companyId) || companyId < 1) throw new AppError('客户无效');
-      company = await CustomerCompany.findByPk(companyId, { transaction });
+      company = await CustomerCompany.findOne({
+        where: { id: companyId, deleted_at: null },
+        transaction,
+      });
       if (!company) throw new AppError('客户不存在', 404);
       if (user.supplier_id != null) {
         throw new AppError('该账号已绑定供应商，请先解除绑定');
@@ -422,7 +452,10 @@ router.put('/skus/:id', ...staff, async (req, res, next) => {
 // —— Suppliers ——
 router.get('/suppliers', ...staff, async (_req, res, next) => {
   try {
-    ok(res, await Supplier.findAll({ order: [['id', 'ASC']] }));
+    ok(res, await Supplier.findAll({
+      where: { deleted_at: null },
+      order: [['id', 'ASC']],
+    }));
   } catch (e) {
     next(e);
   }
@@ -430,10 +463,12 @@ router.get('/suppliers', ...staff, async (_req, res, next) => {
 
 router.get('/suppliers/:id/accounts', ...staff, async (req, res, next) => {
   try {
-    const supplier = await Supplier.findByPk(req.params.id);
+    const supplier = await Supplier.findOne({
+      where: { id: req.params.id, deleted_at: null },
+    });
     if (!supplier) throw new AppError('供应商不存在', 404);
     const accounts = await User.findAll({
-      where: { supplier_id: supplier.id },
+      where: { supplier_id: supplier.id, deleted_at: null },
       attributes: ['id', 'name', 'email', 'phone', 'role', 'blacklisted', 'supplier_id'],
       order: [['id', 'DESC']],
     });
@@ -445,7 +480,7 @@ router.get('/suppliers/:id/accounts', ...staff, async (req, res, next) => {
 
 router.get('/supplier-accounts', ...staff, async (req, res, next) => {
   try {
-    const where = { role: 'partner' };
+    const where = { role: 'partner', deleted_at: null };
     if (req.query.unbound === 'true') {
       where.supplier_id = null;
       where.customer_company_id = null;
@@ -464,7 +499,9 @@ router.get('/supplier-accounts', ...staff, async (req, res, next) => {
 
 router.post('/suppliers/:id/accounts', ...staff, async (req, res, next) => {
   try {
-    const supplier = await Supplier.findByPk(req.params.id);
+    const supplier = await Supplier.findOne({
+      where: { id: req.params.id, deleted_at: null },
+    });
     if (!supplier) throw new AppError('供应商不存在', 404);
     const email = String(req.body.email || '').trim().toLowerCase() || null;
     const phone = String(req.body.phone || '').trim() || null;
@@ -521,7 +558,10 @@ router.put('/supplier-accounts/:id/supplier', ...staff, async (req, res, next) =
       if (user.supplier_id != null && Number(user.supplier_id) !== supplierId) {
         throw new AppError('该账号已绑定其他供应商，请先解除绑定');
       }
-      supplier = await Supplier.findByPk(supplierId, { transaction });
+      supplier = await Supplier.findOne({
+        where: { id: supplierId, deleted_at: null },
+        transaction,
+      });
       if (!supplier) throw new AppError('供应商不存在', 404);
     }
     await user.update({ supplier_id: supplier?.id || null }, { transaction });
@@ -573,9 +613,25 @@ router.post('/suppliers', ...staff, async (req, res, next) => {
   }
 });
 
+router.delete('/suppliers/:id', ...staff, requireRoles('admin'), async (req, res, next) => {
+  try {
+    const supplier = await Supplier.findOne({
+      where: { id: req.params.id, deleted_at: null },
+    });
+    if (!supplier) throw new AppError('供应商不存在', 404);
+    const deletedAt = new Date();
+    await supplier.update({ deleted_at: deletedAt });
+    ok(res, { id: supplier.id, deleted_at: deletedAt }, '供应商已删除');
+  } catch (e) {
+    next(e);
+  }
+});
+
 router.put('/suppliers/:id', ...staff, async (req, res, next) => {
   try {
-    const s = await Supplier.findByPk(req.params.id);
+    const s = await Supplier.findOne({
+      where: { id: req.params.id, deleted_at: null },
+    });
     if (!s) throw new AppError('供应商不存在', 404);
     const originalName = s.name;
     const fields = [
@@ -734,7 +790,9 @@ router.post('/quotes', ...staff, async (req, res, next) => {
     if (['confirmed', 'rejected'].includes(rfq.status)) {
       throw new AppError('询价已结束，无法报价');
     }
-    const supplier = await Supplier.findByPk(supplier_id);
+    const supplier = await Supplier.findOne({
+      where: { id: supplier_id, deleted_at: null },
+    });
     if (!supplier) throw new AppError('供应商不存在');
 
     let quote = await Quote.findOne({ where: { rfq_id } });
@@ -1138,6 +1196,7 @@ router.post('/jobs/expire-quotes', ...staff, requireRoles('admin'), async (_req,
 });
 
 
+router.use('/accounts', accountRoutes);
 router.use(forwardsRoutes);
 router.use('/listing-center', listingsRoutes);
 

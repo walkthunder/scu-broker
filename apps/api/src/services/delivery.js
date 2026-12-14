@@ -54,7 +54,7 @@ export async function listChannels({ activeOnly = false } = {}) {
 export async function createChannel({ supplier_id, sku_id, name, active }) {
   if (!supplier_id || !sku_id || !name) throw new AppError('supplier_id、sku_id、name 必填');
   const [sup, sku] = await Promise.all([
-    Supplier.findByPk(supplier_id),
+    Supplier.findOne({ where: { id: supplier_id, deleted_at: null } }),
     Sku.findByPk(sku_id),
   ]);
   if (!sup) throw new AppError('供应商不存在', 404);
@@ -70,6 +70,15 @@ export async function createChannel({ supplier_id, sku_id, name, active }) {
 export async function updateChannel(id, patch) {
   const row = await DeliveryChannel.findByPk(id);
   if (!row) throw new AppError('交割通道不存在', 404);
+  if (
+    patch.supplier_id !== undefined
+    && Number(patch.supplier_id) !== Number(row.supplier_id)
+  ) {
+    const supplier = await Supplier.findOne({
+      where: { id: patch.supplier_id, deleted_at: null },
+    });
+    if (!supplier) throw new AppError('供应商不存在或已删除', 404);
+  }
   for (const f of ['name', 'supplier_id', 'sku_id', 'active']) {
     if (patch[f] !== undefined) row[f] = patch[f];
   }

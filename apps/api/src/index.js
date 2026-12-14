@@ -173,6 +173,11 @@ async function ensureFrdColumns() {
     'blacklisted',
     '`blacklisted` TINYINT(1) NOT NULL DEFAULT 0',
   );
+  await ensureColumn(
+    'users',
+    'deleted_at',
+    '`deleted_at` DATETIME NULL',
+  );
   await ensureColumn('users', 'supplier_id', '`supplier_id` INT UNSIGNED NULL');
   // 存量 ENUM 无 partner 时登录/伙伴账号会失败
   await ensureModifyColumn(
@@ -353,14 +358,29 @@ async function start() {
     '`customer_company_id` INT UNSIGNED NULL',
   );
   await ensureColumn(
+    'customer_companies',
+    'deleted_at',
+    '`deleted_at` DATETIME NULL',
+  );
+  await ensureColumn(
     'suppliers',
     'settlement_unit_price',
     '`settlement_unit_price` DECIMAL(14,4) NULL',
   );
   await ensureColumn(
     'suppliers',
+    'deleted_at',
+    '`deleted_at` DATETIME NULL',
+  );
+  await ensureColumn(
+    'suppliers',
     'status',
     "`status` ENUM('active','inactive') NOT NULL DEFAULT 'active'",
+  );
+  await ensureColumn(
+    'listing_platforms',
+    'deleted_at',
+    '`deleted_at` DATETIME NULL',
   );
   await ensureColumn(
     'auction_deals',

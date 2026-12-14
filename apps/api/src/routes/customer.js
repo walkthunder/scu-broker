@@ -205,7 +205,7 @@ router.post('/rfqs', ...portalAuth, async (req, res, next) => {
     });
 
     const brokers = await User.findAll({
-      where: { role: { [Op.in]: ['broker', 'admin'] } },
+      where: { role: { [Op.in]: ['broker', 'admin'] }, deleted_at: null },
     });
     await notifyBrokersNewRfq({
       brokers,

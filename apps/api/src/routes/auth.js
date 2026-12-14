@@ -161,7 +161,7 @@ router.post('/customer/login', async (req, res, next) => {
       throw new AppError('请输入正确的邮箱或11位手机号');
     }
 
-    if (!user || !user.password_hash || !(await bcrypt.compare(password, user.password_hash))) {
+    if (!user || user.deleted_at || !user.password_hash || !(await bcrypt.compare(password, user.password_hash))) {
       throw new AppError('账号或密码错误', 401);
     }
     if (user.blacklisted) throw new AppError('账户已列入黑名单', 403);
@@ -179,7 +179,7 @@ router.post('/customer/password/forgot-otp', async (req, res, next) => {
     assertEmail(email);
     const user = await User.findOne({ where: { email } });
     // 不泄露是否存在
-    if (user) {
+    if (user && !user.deleted_at) {
       ok(res, await issueEmailOtp(email, 'reset'));
     } else {
       ok(res, {
@@ -202,7 +202,7 @@ router.post('/customer/password/reset', async (req, res, next) => {
     assertEmail(email);
     assertPassword(password);
     await consumeOtp(email, 'reset', code);
-    const user = await User.findOne({ where: { email } });
+    const user = await User.findOne({ where: { email, deleted_at: null } });
     if (!user) throw new AppError('用户不存在', 404);
     user.password_hash = await bcrypt.hash(password, 10);
     await user.save();
@@ -243,7 +243,7 @@ router.post('/admin/login', async (req, res, next) => {
       user = await User.findOne({ where: { phone: account } });
     }
 
-    if (!user || !['broker', 'admin', 'partner'].includes(user.role)) {
+    if (!user || user.deleted_at || !['broker', 'admin', 'partner'].includes(user.role)) {
       throw new AppError('账号或密码错误', 401);
     }
     if (!user.password_hash || !(await bcrypt.compare(password, user.password_hash))) {

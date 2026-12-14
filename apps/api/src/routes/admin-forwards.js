@@ -177,7 +177,7 @@ router.post('/settlement-bills/:id/confirm-pay', ...staff, async (req, res, next
 router.get('/customers', ...staff, async (_req, res, next) => {
   try {
     const list = await User.findAll({
-      where: { role: 'customer' },
+      where: { role: 'customer', deleted_at: null },
       attributes: ['id', 'name', 'phone', 'email', 'company_name', 'role'],
       order: [['id', 'ASC']],
       limit: 500,

@@ -23,27 +23,34 @@ const contractInput = ref(null);
 const contractFile = ref(null);
 const filter = reactive({ status: '', listing_platform_id: '', customer_user_id: '', from: '', to: '', keyword: '' });
 const form = reactive({});
-const statusTransitions = {
-  待开拍: ['竞价中', '已取消'],
-  竞价中: ['已成交', '流拍', '已取消'],
-  已成交: ['已付款', '争议'],
-  流拍: [],
-  已付款: ['已交付', '已退款', '争议'],
-  已交付: ['使用中', '已退款', '争议'],
-  使用中: ['待核销', '已退款', '争议'],
-  待核销: ['已核销', '争议'],
-  已核销: [],
-  已结算: ['争议'],
-  已取消: [],
-  已退款: [],
-};
+// 状态转换表由后端 /auction/transitions 单一来源提供，避免前后端硬编码漂移
+const statusTransitions = ref({});
+const statusLabels = Object.freeze({
+  pending_auction: '待开拍',
+  bidding: '竞价中',
+  sold: '已成交',
+  unsold: '流拍',
+  paid: '已付款',
+  delivered: '已交付',
+  in_use: '使用中',
+  pending_writeoff: '待核销',
+  written_off: '已核销',
+  settled: '已结算',
+  cancelled: '已取消',
+  refunded: '已退款',
+  disputed: '争议',
+});
+
+function statusLabel(status) {
+  return statusLabels[status] || status || '—';
+}
 
 function resetForm() {
   Object.assign(form, {
     id: null, customer_user_id: null, provider_id: null, listing_platform_id: null, source_auction_id: '',
     source_url: '', title: '', auction_method: '', usage_period_months: '',
     dcu_amount: '', start_price: '', deposit: '',
-    auction_start_at: '', auction_end_at: '', status: '待开拍', note: '',
+    auction_start_at: '', auction_end_at: '', status: 'pending_auction', note: '',
   });
 }
 
@@ -52,16 +59,18 @@ async function load() {
   try {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(filter)) if (value) params.set(key, value);
-    const [dealResult, customerResult, providerResult, platformResult] = await Promise.all([
+    const [dealResult, customerResult, providerResult, platformResult, transitionsResult] = await Promise.all([
       api(`/auction/deals?${params}`),
       api('/auction/admin/customers'),
       api('/auction/admin/providers'),
       api('/admin/listing-center/platforms'),
+      api('/auction/transitions'),
     ]);
     rows.value = dealResult.data || [];
     customers.value = customerResult.data || [];
     providers.value = providerResult.data || [];
     platforms.value = platformResult.data || [];
+    statusTransitions.value = transitionsResult.data || {};
   } catch (error) {
     ElMessage.error(error.message || '加载失败');
   } finally {
@@ -213,9 +222,9 @@ async function downloadAttachment(dealId, attachment) {
 }
 
 function getAllowedTransitions(row) {
-  return row.status === '争议'
-    ? [row.dispute_from_status, '已退款'].filter(Boolean)
-    : statusTransitions[row.status] || [];
+  return row.status === 'disputed'
+    ? [row.dispute_from_status, 'refunded'].filter(Boolean)
+    : statusTransitions.value[row.status] || [];
 }
 
 function canTransition(row) {
@@ -240,21 +249,21 @@ function onTransitionTargetChange(target) {
   contractFile.value = null;
   if (contractInput.value) contractInput.value.value = '';
   const defaults = {
-    已成交: {
+    sold: {
       deal_price: transitionRow.value?.deal_price ?? null,
       deal_at: transitionRow.value?.deal_at || '',
       customer_user_id: transitionRow.value?.customer_user_id || null,
       provider_id: transitionRow.value?.provider_id || null,
     },
-    已付款: {
+    paid: {
       payment_amount: transitionRow.value?.payment_amount ?? null,
       paid_at: transitionRow.value?.paid_at || '',
     },
-    已交付: {
+    delivered: {
       provider_id: transitionRow.value?.provider_id || null,
       delivered_dcu: transitionRow.value?.delivered_dcu ?? null,
     },
-    使用中: { started_at: '' },
+    in_use: { started_at: '' },
   };
   Object.assign(transitionFields, defaults[target] || {});
 }
@@ -283,7 +292,7 @@ async function submitTransition() {
     ElMessage.warning('请选择允许的目标状态');
     return;
   }
-  const remarkRequired = ['流拍', '已取消', '已退款', '争议'].includes(target);
+  const remarkRequired = ['unsold', 'cancelled', 'refunded', 'disputed'].includes(target);
   const remark = transitionRemark.value.trim();
   if (remarkRequired && !remark) {
     ElMessage.warning('请填写处理原因');
@@ -295,35 +304,35 @@ async function submitTransition() {
       return;
     }
   }
-  if (target === '已交付' && !transitionFields.provider_id && !transitionRow.value?.provider_id) {
+  if (target === 'delivered' && !transitionFields.provider_id && !transitionRow.value?.provider_id) {
     ElMessage.warning('请先选择供应商');
     return;
   }
-  if (target === '已成交' && !transitionFields.customer_user_id && !transitionRow.value?.customer_user_id) {
+  if (target === 'sold' && !transitionFields.customer_user_id && !transitionRow.value?.customer_user_id) {
     ElMessage.warning('已成交前必须指派客户账号');
     return;
   }
-  if (target === '已成交' && !transitionFields.provider_id && !transitionRow.value?.provider_id) {
+  if (target === 'sold' && !transitionFields.provider_id && !transitionRow.value?.provider_id) {
     ElMessage.warning('已成交前必须指派供应商');
     return;
   }
-  if (target === '已成交' && !isValidMoneyAmount(transitionFields.deal_price)) {
+  if (target === 'sold' && !isValidMoneyAmount(transitionFields.deal_price)) {
     ElMessage.warning('成交价必须为非负数，最多两位小数且不超过 12 位整数');
     return;
   }
   if (
-    target === '已成交'
+    target === 'sold'
     && !isMoneyAmountGreater(transitionFields.deal_price, transitionRow.value?.start_price)
   ) {
     ElMessage.warning('起拍价必须小于成交价');
     return;
   }
-  if (target === '已付款' && !isValidMoneyAmount(transitionFields.payment_amount)) {
+  if (target === 'paid' && !isValidMoneyAmount(transitionFields.payment_amount)) {
     ElMessage.warning('付款金额必须为非负数，最多两位小数且不超过 12 位整数');
     return;
   }
   if (
-    target === '已付款'
+    target === 'paid'
     && !isMoneyAmountGreater(transitionFields.payment_amount, transitionRow.value?.start_price)
   ) {
     ElMessage.warning('起拍价必须小于付款金额');
@@ -332,7 +341,7 @@ async function submitTransition() {
   transitionSaving.value = true;
   try {
     let uploadedContract = null;
-    if (target === '已成交' && contractFile.value) {
+    if (target === 'sold' && contractFile.value) {
       const uploadBody = new FormData();
       uploadBody.append('file', contractFile.value);
       uploadedContract = (await api('/uploads', { method: 'POST', body: uploadBody })).data;
@@ -434,14 +443,13 @@ function formatAmount(value) {
     <div class="page-head">
       <div>
         <h2>拍卖交易</h2>
-        <p class="page-desc">维护拍卖成交、履约、核销和上游结算；客户归属按所选账号隔离。</p>
       </div>
       <el-button type="primary" @click="openCreate">新建交易</el-button>
     </div>
 
     <div class="auction-toolbar">
       <el-select v-model="filter.status" class="auction-filter-select" clearable placeholder="全部状态" @change="load">
-        <el-option v-for="status in Object.keys(statusTransitions)" :key="status" :label="status" :value="status" />
+        <el-option v-for="status in Object.keys(statusTransitions)" :key="status" :label="statusLabel(status)" :value="status" />
       </el-select>
       <el-select v-model="filter.listing_platform_id" class="auction-filter-select" clearable placeholder="全部挂牌渠道" @change="load">
         <el-option v-for="platform in platforms" :key="platform.id" :label="platform.name" :value="platform.id" />
@@ -466,7 +474,7 @@ function formatAmount(value) {
       </el-table-column>
       <el-table-column prop="dcu_amount" label="DCU" width="100" />
       <el-table-column label="状态" width="100">
-        <template #default="{ row }"><el-tag>{{ row.status }}</el-tag></template>
+        <template #default="{ row }"><el-tag>{{ statusLabel(row.status) }}</el-tag></template>
       </el-table-column>
       <el-table-column label="状态修改时间" width="190">
         <template #default="{ row }">{{ fmt(row.status_changed_at) }}</template>
@@ -552,7 +560,7 @@ function formatAmount(value) {
         <el-row :gutter="20" class="auction-form-grid">
           <el-col :span="12">
             <el-form-item label="交易状态">
-              <el-tag>{{ form.status || '待开拍' }}</el-tag>
+              <el-tag>{{ statusLabel(form.status || 'pending_auction') }}</el-tag>
             </el-form-item>
           </el-col>
         </el-row>
@@ -567,7 +575,7 @@ function formatAmount(value) {
       :close-on-click-modal="!transitionSaving"
       :close-on-press-escape="!transitionSaving"
     >
-      <div class="transition-current-status">当前状态：{{ transitionRow?.status || '—' }}</div>
+      <div class="transition-current-status">当前状态：{{ statusLabel(transitionRow?.status) }}</div>
       <el-descriptions
         v-if="transitionRow"
         title="交易信息"
@@ -613,31 +621,31 @@ function formatAmount(value) {
             <el-option
               v-for="status in allowedTransitionStatuses"
               :key="status"
-              :label="status"
+              :label="statusLabel(status)"
               :value="status"
             />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="transitionTarget === '已成交'" label="成交价" required>
+        <el-form-item v-if="transitionTarget === 'sold'" label="成交价" required>
           <el-input v-model="transitionFields.deal_price" inputmode="decimal" :formatter="formatMoneyInput" :parser="parseMoneyInput">
             <template #append>元</template>
           </el-input>
         </el-form-item>
-        <el-form-item v-if="transitionTarget === '已成交'" label="成交时间" required>
+        <el-form-item v-if="transitionTarget === 'sold'" label="成交时间" required>
           <el-date-picker v-model="transitionFields.deal_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" />
         </el-form-item>
-        <el-form-item v-if="transitionTarget === '已成交'" label="客户账号" required>
+        <el-form-item v-if="transitionTarget === 'sold'" label="客户账号" required>
           <el-select v-model="transitionFields.customer_user_id" clearable filterable placeholder="选择客户账号">
             <el-option v-for="user in customers" :key="user.id" :label="customerOptionLabel(user)" :value="user.id" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="transitionTarget === '已成交'" label="供应商" required>
+        <el-form-item v-if="transitionTarget === 'sold'" label="供应商" required>
           <el-select v-model="transitionFields.provider_id" clearable placeholder="选择供应商">
             <el-option v-for="provider in providers" :key="provider.id" :label="provider.display_name || provider.name" :value="provider.id" />
           </el-select>
         </el-form-item>
         <el-form-item
-          v-if="transitionTarget === '已成交'"
+          v-if="transitionTarget === 'sold'"
           class="contract-upload-form-item"
           label="客户合同（支持 Word、PDF 和常见图片，最大 10 MB）"
         >
@@ -674,26 +682,26 @@ function formatAmount(value) {
             >上传文件</el-button>
           </div>
         </el-form-item>
-        <el-form-item v-if="transitionTarget === '已付款'" label="付款金额" required>
+        <el-form-item v-if="transitionTarget === 'paid'" label="付款金额" required>
           <el-input v-model="transitionFields.payment_amount" inputmode="decimal" :formatter="formatMoneyInput" :parser="parseMoneyInput">
             <template #append>元</template>
           </el-input>
         </el-form-item>
-        <el-form-item v-if="transitionTarget === '已付款'" label="付款时间" required>
+        <el-form-item v-if="transitionTarget === 'paid'" label="付款时间" required>
           <el-date-picker v-model="transitionFields.paid_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" />
         </el-form-item>
-        <el-form-item v-if="transitionTarget === '已交付' && !transitionRow?.provider_id" label="供应商" required>
+        <el-form-item v-if="transitionTarget === 'delivered' && !transitionRow?.provider_id" label="供应商" required>
           <el-select v-model="transitionFields.provider_id" clearable placeholder="选择供应商">
             <el-option v-for="provider in providers" :key="provider.id" :label="provider.display_name || provider.name" :value="provider.id" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="transitionTarget === '已交付'" label="交付 DCU" required>
+        <el-form-item v-if="transitionTarget === 'delivered'" label="交付 DCU" required>
           <el-input v-model="transitionFields.delivered_dcu" inputmode="decimal" />
         </el-form-item>
-        <el-form-item v-if="transitionTarget === '使用中'" label="开始使用时间" required>
+        <el-form-item v-if="transitionTarget === 'in_use'" label="开始使用时间" required>
           <el-date-picker v-model="transitionFields.started_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" />
         </el-form-item>
-        <el-form-item v-if="['流拍', '已取消', '已退款', '争议'].includes(transitionTarget)" label="处理原因" required>
+        <el-form-item v-if="['unsold', 'cancelled', 'refunded', 'disputed'].includes(transitionTarget)" label="处理原因" required>
           <el-input v-model="transitionRemark" type="textarea" :rows="3" placeholder="请填写处理原因" />
         </el-form-item>
       </el-form>
@@ -707,7 +715,7 @@ function formatAmount(value) {
       <template v-if="detail">
         <el-descriptions :column="2" border>
           <el-descriptions-item label="交易号">{{ detail.deal_no }}</el-descriptions-item>
-          <el-descriptions-item label="状态">{{ detail.status }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ statusLabel(detail.status) }}</el-descriptions-item>
           <el-descriptions-item label="标的">{{ detail.title }}</el-descriptions-item>
           <el-descriptions-item label="客户">{{ detail.customer_name_snapshot || '未指派' }}</el-descriptions-item>
           <el-descriptions-item label="挂牌渠道">{{ platformLabel(detail) }}</el-descriptions-item>
@@ -759,13 +767,13 @@ function formatAmount(value) {
           >
             <template v-if="event.from_status && event.from_status !== event.to_status">
               {{ event.event_type === 'correction' ? '更正：' : '' }}
-              {{ event.from_status }} →
-              {{ event.to_status || '新建' }}
+              {{ statusLabel(event.from_status) }} →
+              {{ event.to_status ? statusLabel(event.to_status) : '新建' }}
               · {{ event.operator?.name || '运营' }}
               <template v-if="event.remark"> · {{ event.remark }}</template>
             </template>
             <template v-else>
-              {{ event.to_status || '新建' }}
+              {{ event.to_status ? statusLabel(event.to_status) : '新建' }}
             </template>
           </el-timeline-item>
         </el-timeline>

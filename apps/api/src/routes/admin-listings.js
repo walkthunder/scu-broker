@@ -59,7 +59,10 @@ function pick(body, fields) {
 // —— 挂牌机构 ——
 router.get('/platforms', ...staff, async (_req, res, next) => {
   try {
-    const rows = await ListingPlatform.findAll({ order: [['id', 'ASC']] });
+    const rows = await ListingPlatform.findAll({
+      where: { deleted_at: null },
+      order: [['id', 'ASC']],
+    });
     ok(res, rows);
   } catch (e) {
     next(e);
@@ -81,12 +84,28 @@ router.post('/platforms', ...staff, async (req, res, next) => {
 
 router.put('/platforms/:id', ...staff, async (req, res, next) => {
   try {
-    const row = await ListingPlatform.findByPk(req.params.id);
+    const row = await ListingPlatform.findOne({
+      where: { id: req.params.id, deleted_at: null },
+    });
     if (!row) throw new AppError('机构不存在', 404);
     await row.update(
       pick(req.body, ['name', 'type', 'website', 'contact_name', 'contact_phone', 'active', 'note']),
     );
     ok(res, row);
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.delete('/platforms/:id', ...staff, requireRoles('admin'), async (req, res, next) => {
+  try {
+    const row = await ListingPlatform.findOne({
+      where: { id: req.params.id, deleted_at: null },
+    });
+    if (!row) throw new AppError('机构不存在', 404);
+    const deletedAt = new Date();
+    await row.update({ deleted_at: deletedAt });
+    ok(res, { id: row.id, deleted_at: deletedAt }, '挂牌渠道已删除');
   } catch (e) {
     next(e);
   }
@@ -127,9 +146,42 @@ router.get('/listings/:id', ...staff, async (req, res, next) => {
 
 async function replaceChannels(listing, channels) {
   if (!Array.isArray(channels)) return;
+  const existingChannels = listing.id
+    ? await ListingChannel.findAll({
+        where: { listing_id: listing.id },
+        attributes: ['platform_id'],
+      })
+    : [];
+  const existingPlatformCounts = new Map();
+  for (const channel of existingChannels) {
+    const id = Number(channel.platform_id);
+    existingPlatformCounts.set(id, (existingPlatformCounts.get(id) || 0) + 1);
+  }
+  if (channels.some((channel) => {
+    const id = Number(channel.platform_id);
+    return !Number.isInteger(id) || id < 1;
+  })) {
+    throw new AppError('渠道必须选择有效的挂牌机构');
+  }
+  const requestedPlatformIds = [...new Set(channels.map((channel) => Number(channel.platform_id)))];
+  const requestedPlatformCounts = new Map();
+  for (const channel of channels) {
+    const id = Number(channel.platform_id);
+    requestedPlatformCounts.set(id, (requestedPlatformCounts.get(id) || 0) + 1);
+  }
+  const activePlatforms = await ListingPlatform.findAll({
+    where: { id: { [Op.in]: requestedPlatformIds }, deleted_at: null },
+    attributes: ['id'],
+  });
+  const activePlatformIds = new Set(activePlatforms.map((platform) => Number(platform.id)));
+  if (requestedPlatformIds.some((id) => (
+    !activePlatformIds.has(id)
+    && (requestedPlatformCounts.get(id) || 0) > (existingPlatformCounts.get(id) || 0)
+  ))) {
+    throw new AppError('挂牌渠道不存在或已删除');
+  }
   await ListingChannel.destroy({ where: { listing_id: listing.id } });
   for (const c of channels) {
-    if (!c.platform_id) throw new AppError('渠道必须选择挂牌机构');
     await ListingChannel.create({ ...pick(c, CHANNEL_FIELDS), listing_id: listing.id });
   }
 }

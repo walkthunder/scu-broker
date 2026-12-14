@@ -21,7 +21,7 @@ function shanghaiHourMinute() {
 
 async function systemOperatorId() {
   const admin = await User.findOne({
-    where: { role: 'admin' },
+    where: { role: 'admin', deleted_at: null },
     order: [['id', 'ASC']],
     attributes: ['id'],
   });

@@ -1,8 +1,9 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import { api } from '../api';
+import { api, getUser } from '../api';
 
+const isAdmin = getUser()?.role === 'admin';
 const list = ref([]);
 const skuOptions = ref([]);
 const visible = ref(false);
@@ -218,6 +219,20 @@ async function save() {
     ElMessage.error(e.message);
   }
 }
+
+async function deleteSupplier(supplier) {
+  try {
+    await api(`/admin/suppliers/${supplier.id}`, { method: 'DELETE' });
+    ElMessage.success('供应商资料已逻辑删除');
+    if (selectedSupplier.value?.id === supplier.id) {
+      accountsDrawer.value = false;
+      selectedSupplier.value = null;
+    }
+    await load();
+  } catch (error) {
+    ElMessage.error(error.message || '删除供应商失败');
+  }
+}
 </script>
 
 <template>
@@ -245,10 +260,19 @@ async function save() {
       </el-table-column>
       <el-table-column prop="skus" label="擅长 SKU" />
       <el-table-column prop="reliability" label="靠谱程度" width="100" />
-      <el-table-column label="操作" width="180" fixed="right">
+      <el-table-column label="操作" width="230" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openAccounts(row)">账号管理</el-button>
           <el-button link type="primary" @click="open(row)">编辑</el-button>
+          <el-popconfirm
+            v-if="isAdmin"
+            title="仅删除供应商资料，伙伴账号和历史业务记录会保留。确认删除？"
+            confirm-button-text="删除"
+            cancel-button-text="取消"
+            @confirm="deleteSupplier(row)"
+          >
+            <template #reference><el-button link type="danger">删除</el-button></template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>

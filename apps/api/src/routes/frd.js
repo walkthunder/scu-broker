@@ -46,7 +46,7 @@ import {
   selfOpenRight,
 } from '../services/right-contract.js';
 import { PartnerCapacity, CrmLead, CrmNote, SpotBookOrder, MakerQuote, PriceBulletin as PB } from '../models/frd-models.js';
-import { User } from '../models/index.js';
+import { Supplier, User } from '../models/index.js';
 import {
   setDeliveryIntent,
   listBillsForUser,
@@ -489,6 +489,10 @@ router.post('/partner-capacities', ...staff, async (req, res, next) => {
       quote_bid,
       quote_ask,
     } = req.body;
+    const supplier = await Supplier.findOne({
+      where: { id: supplier_id, deleted_at: null },
+    });
+    if (!supplier) throw new AppError('供应商不存在或已删除', 404);
     const [row] = await PartnerCapacity.findOrCreate({
       where: { supplier_id, sku_id, region },
       defaults: {

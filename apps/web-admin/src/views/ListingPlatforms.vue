@@ -1,10 +1,11 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import { api } from '../api';
+import { api, getUser } from '../api';
 
 const TYPE_LABEL = { auction: '拍卖企业', exchange: '产权交易机构', other: '其他' };
 
+const isAdmin = getUser()?.role === 'admin';
 const list = ref([]);
 const loading = ref(false);
 const visible = ref(false);
@@ -62,16 +63,22 @@ async function save() {
     saving.value = false;
   }
 }
+
+async function deletePlatform(platform) {
+  try {
+    await api(`/admin/listing-center/platforms/${platform.id}`, { method: 'DELETE' });
+    ElMessage.success('挂牌渠道已逻辑删除');
+    await load();
+  } catch (error) {
+    ElMessage.error(error.message || '删除挂牌渠道失败');
+  }
+}
 </script>
 
 <template>
-  <div>
+  <div class="platform-page">
     <div class="page-head">
       <h2>挂牌渠道</h2>
-      <p class="page-desc">持牌机构主数据。平台名称与合作以实际签署为准；竞价在各机构场内独立完成。</p>
-    </div>
-
-    <div style="margin-bottom: 16px">
       <el-button type="primary" @click="open(null)">新增机构</el-button>
     </div>
 
@@ -94,9 +101,18 @@ async function save() {
         </template>
       </el-table-column>
       <el-table-column prop="note" label="备注" min-width="140" />
-      <el-table-column label="操作" width="90" fixed="right">
+      <el-table-column label="操作" width="160" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="open(row)">编辑</el-button>
+          <el-popconfirm
+            v-if="isAdmin"
+            title="仅删除渠道资料，历史挂牌和交易记录会保留。确认删除？"
+            confirm-button-text="删除"
+            cancel-button-text="取消"
+            @confirm="deletePlatform(row)"
+          >
+            <template #reference><el-button link type="danger">删除</el-button></template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -128,3 +144,8 @@ async function save() {
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.platform-page { display: grid; gap: 16px; }
+.platform-page .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 0; }
+</style>

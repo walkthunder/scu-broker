@@ -6,6 +6,7 @@ import {
   AuctionEvent,
   AuctionSettlement,
   AuctionUsage,
+  CustomerCompany,
   ListingPlatform,
   Supplier,
   User,
@@ -14,7 +15,7 @@ import { authRequired, requireRoles } from '../middleware/auth.js';
 import { upload } from '../middleware/upload.js';
 import { AppError, ok } from '../utils/errors.js';
 import { sequelize } from '../config/database.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { config } from '../config/index.js';
 import { deleteObject, getObjectStream, isOssObjectKey, uploadObject } from '../services/oss-storage.js';
@@ -22,6 +23,24 @@ import { deleteObject, getObjectStream, isOssObjectKey, uploadObject } from '../
 const router = Router();
 const staff = [authRequired, requireRoles('broker', 'admin')];
 const AUCTION_METHODS = ['总价拍卖', '单价拍卖'];
+const STATUS_CODE_TO_VALUE = Object.freeze({
+  pending_auction: '待开拍',
+  bidding: '竞价中',
+  sold: '已成交',
+  unsold: '流拍',
+  paid: '已付款',
+  delivered: '已交付',
+  in_use: '使用中',
+  pending_writeoff: '待核销',
+  written_off: '已核销',
+  settled: '已结算',
+  cancelled: '已取消',
+  refunded: '已退款',
+  disputed: '争议',
+});
+const STATUS_VALUE_TO_CODE = Object.freeze(
+  Object.fromEntries(Object.entries(STATUS_CODE_TO_VALUE).map(([code, value]) => [value, code])),
+);
 
 export const TRANSITIONS = {
   待开拍: ['竞价中', '已取消'],
@@ -38,6 +57,34 @@ export const TRANSITIONS = {
   已退款: [],
   争议: [],
 };
+
+function toDatabaseStatus(code, label = '交易状态') {
+  if (code == null || code === '') return code;
+  if (!Object.hasOwn(STATUS_CODE_TO_VALUE, code)) throw new AppError(`${label}无效`);
+  return STATUS_CODE_TO_VALUE[code];
+}
+
+function toApiStatus(value) {
+  if (value == null || value === '') return value;
+  if (!Object.hasOwn(STATUS_VALUE_TO_CODE, value)) throw new Error(`拍卖交易状态缺少 API 代码: ${value}`);
+  return STATUS_VALUE_TO_CODE[value];
+}
+
+function formatEventStatuses(event) {
+  const json = event.toJSON ? event.toJSON() : event;
+  return {
+    ...json,
+    from_status: toApiStatus(json.from_status),
+    to_status: toApiStatus(json.to_status),
+  };
+}
+
+const API_TRANSITIONS = Object.freeze(
+  Object.fromEntries(Object.entries(TRANSITIONS).map(([fromStatus, toStatuses]) => [
+    toApiStatus(fromStatus),
+    toStatuses.map(toApiStatus),
+  ])),
+);
 
 const dealInclude = [
   { model: User, as: 'customer', attributes: ['id', 'name', 'company_name', 'email', 'phone'] },
@@ -81,7 +128,7 @@ function dealOwnerWhere(req) {
 }
 
 function formatCustomerEvent(event) {
-  const json = event.toJSON ? event.toJSON() : event;
+  const json = formatEventStatuses(event);
   return {
     id: json.id,
     from_status: json.from_status,
@@ -154,7 +201,12 @@ function formatDeal(deal, {
   customerView = false,
 } = {}) {
   const json = deal.toJSON();
+  json.status = toApiStatus(json.status);
+  json.dispute_from_status = toApiStatus(json.dispute_from_status);
   delete json.customer_company_id;
+  json.events = (json.events || []).map((event) => (
+    includePrivate ? formatEventStatuses(event) : event
+  ));
   if (supplierView) {
     delete json.customer_user_id;
     delete json.created_by;
@@ -162,6 +214,12 @@ function formatDeal(deal, {
       const { name, company_name: companyName } = json.customer;
       json.customer = { name, company_name: companyName };
     }
+  }
+  if (customerView) {
+    // 供应商结算价与税注属于内部对账字段，不向客户暴露（M-1）
+    delete json.settlement_unit_price;
+    delete json.settlement_amount;
+    delete json.settlement_tax_note;
   }
   if (!includePrivate) {
     delete json.note;
@@ -173,6 +231,14 @@ function formatDeal(deal, {
     ));
     json.usages = (json.usages || []).filter((usage) => usage.status === 'confirmed');
     json.settlements = (json.settlements || []).filter((settlement) => settlement.status === 'confirmed');
+    if (customerView) {
+      // 客户只看己方结算金额/税注，供应商结算单价属内部对账数据（M-1）
+      json.settlements = json.settlements.map((settlement) => {
+        const item = settlement.toJSON ? settlement.toJSON() : settlement;
+        delete item.unit_price;
+        return item;
+      });
+    }
   }
   return json;
 }
@@ -296,22 +362,51 @@ function validateListingRequiredFields(data) {
   }
 }
 
-async function validateCustomerUser(userId) {
+async function validateCustomerUser(userId, existingUserId = null) {
   const user = await User.findOne({
-    where: { id: userId, role: 'customer', blacklisted: false },
-    attributes: ['id', 'name', 'company_name', 'email', 'phone'],
+    where: { id: userId, role: 'customer', blacklisted: false, deleted_at: null },
+    attributes: ['id', 'name', 'company_name', 'email', 'phone', 'customer_company_id'],
   });
   if (!user) throw new AppError('请选择有效的客户账号');
+  if (user.customer_company_id != null) {
+    const company = await CustomerCompany.findOne({
+      where: { id: user.customer_company_id, deleted_at: null },
+      attributes: ['id'],
+    });
+    if (!company && Number(existingUserId) !== Number(user.id)) {
+      throw new AppError('客户资料已删除，不能指派该客户账号');
+    }
+  }
   return user;
 }
 
-async function validateListingPlatform(platformId) {
+async function validateListingPlatform(platformId, existingPlatformId = null) {
   if (platformId == null || platformId === '') return null;
   const id = Number(platformId);
   if (!Number.isInteger(id) || id < 1) throw new AppError('挂牌渠道无效');
-  const platform = await ListingPlatform.findByPk(id);
-  if (!platform) throw new AppError('挂牌渠道不存在');
-  return platform.id;
+  const platform = await ListingPlatform.findOne({
+    where: { id, deleted_at: null },
+  });
+  if (platform) return platform.id;
+  if (existingPlatformId != null && Number(existingPlatformId) === id) {
+    const historicalPlatform = await ListingPlatform.findByPk(id);
+    if (historicalPlatform) return historicalPlatform.id;
+  }
+  throw new AppError('挂牌渠道不存在或已删除');
+}
+
+async function validateSupplier(supplierId, existingSupplierId = null) {
+  const id = Number(supplierId);
+  if (!Number.isInteger(id) || id < 1) throw new AppError('供应商不存在');
+  const supplier = await Supplier.findOne({
+    where: { id, deleted_at: null },
+  });
+  if (supplier) return supplier;
+  if (existingSupplierId != null && Number(existingSupplierId) === id) {
+    const historicalSupplier = await Supplier.findByPk(id);
+    if (historicalSupplier) return historicalSupplier;
+  }
+  throw new AppError('供应商不存在或已删除');
 }
 
 async function getAccessibleDeal(req, id, options = {}) {
@@ -323,8 +418,21 @@ async function getAccessibleDeal(req, id, options = {}) {
 
 router.get('/admin/customers', ...staff, async (_req, res, next) => {
   try {
+    const activeCompanyIds = (await CustomerCompany.findAll({
+      where: { deleted_at: null },
+      attributes: ['id'],
+      raw: true,
+    })).map((company) => company.id);
     const users = await User.findAll({
-      where: { role: 'customer', blacklisted: false },
+      where: {
+        role: 'customer',
+        blacklisted: false,
+        deleted_at: null,
+        [Op.or]: [
+          { customer_company_id: null },
+          { customer_company_id: { [Op.in]: activeCompanyIds } },
+        ],
+      },
       attributes: ['id', 'name', 'company_name', 'email', 'phone'],
       order: [['id', 'DESC']],
       limit: 500,
@@ -337,7 +445,20 @@ router.get('/admin/customers', ...staff, async (_req, res, next) => {
 
 router.get('/admin/providers', ...staff, async (_req, res, next) => {
   try {
-    ok(res, await Supplier.findAll({ attributes: ['id', 'name', 'display_name'], order: [['id', 'ASC']] }));
+    ok(res, await Supplier.findAll({
+      where: { deleted_at: null },
+      attributes: ['id', 'name', 'display_name'],
+      order: [['id', 'ASC']],
+    }));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 状态转换表单一来源：前端从此处读取，避免多处硬编码漂移（M-4）
+router.get('/transitions', authRequired, async (_req, res, next) => {
+  try {
+    ok(res, API_TRANSITIONS);
   } catch (error) {
     next(error);
   }
@@ -391,7 +512,7 @@ router.get('/listings', authRequired, async (req, res, next) => {
         auction_start_at: row.auction_start_at,
         auction_end_at: row.auction_end_at,
         deal_at: row.deal_at,
-        status: row.status,
+        status: toApiStatus(row.status),
         listing_platform: row.listing_platform,
       };
     }));
@@ -400,40 +521,53 @@ router.get('/listings', authRequired, async (req, res, next) => {
   }
 });
 
+// LIKE 通配符转义：% 与 _ 按字面匹配，避免 keyword=% 命中全量（L-1）
+function escapeLike(value) {
+  return String(value).replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
+}
+
+// 列表与导出共用的筛选条件构造，保证导出与页面查询口径一致（M-2）
+function buildDealWhere(req) {
+  const where = dealOwnerWhere(req);
+  if (req.query.status) {
+    where.status = toDatabaseStatus(req.query.status);
+  }
+  if (req.query.source) {
+    if (!['jd', 'ali', 'other'].includes(req.query.source)) throw new AppError('来源平台无效');
+    where.source = req.query.source;
+  }
+  if (req.query.listing_platform_id) {
+    const platformId = Number(req.query.listing_platform_id);
+    if (!Number.isInteger(platformId) || platformId < 1) throw new AppError('挂牌渠道无效');
+    where.listing_platform_id = platformId;
+  }
+  if (req.query.customer_user_id && isStaff(req)) where.customer_user_id = req.query.customer_user_id;
+  if (req.query.keyword) {
+    const pattern = `%${escapeLike(req.query.keyword)}%`;
+    where[Op.or] = [
+      { title: { [Op.like]: pattern } },
+      { deal_no: { [Op.like]: pattern } },
+    ];
+  }
+  if (req.query.from || req.query.to) {
+    where.created_at = {};
+    if (req.query.from) {
+      const from = validateDate(req.query.from, '开始时间');
+      if (String(req.query.from).length === 10) from.setHours(0, 0, 0, 0);
+      where.created_at[Op.gte] = from;
+    }
+    if (req.query.to) {
+      const to = validateDate(req.query.to, '结束时间');
+      if (String(req.query.to).length === 10) to.setHours(23, 59, 59, 999);
+      where.created_at[Op.lte] = to;
+    }
+  }
+  return where;
+}
+
 router.get('/deals', authRequired, async (req, res, next) => {
   try {
-    const where = dealOwnerWhere(req);
-    if (req.query.status) where.status = req.query.status;
-    if (req.query.status && !Object.hasOwn(TRANSITIONS, req.query.status)) throw new AppError('交易状态无效');
-    if (req.query.source && !['jd', 'ali', 'other'].includes(req.query.source)) {
-      throw new AppError('来源平台无效');
-    }
-    if (req.query.source) where.source = req.query.source;
-    if (req.query.listing_platform_id) {
-      const platformId = Number(req.query.listing_platform_id);
-      if (!Number.isInteger(platformId) || platformId < 1) throw new AppError('挂牌渠道无效');
-      where.listing_platform_id = platformId;
-    }
-    if (req.query.customer_user_id && isStaff(req)) where.customer_user_id = req.query.customer_user_id;
-    if (req.query.keyword) {
-      where[Op.or] = [
-        { title: { [Op.like]: `%${req.query.keyword}%` } },
-        { deal_no: { [Op.like]: `%${req.query.keyword}%` } },
-      ];
-    }
-    if (req.query.from || req.query.to) {
-      where.created_at = {};
-      if (req.query.from) {
-        const from = validateDate(req.query.from, '开始时间');
-        if (String(req.query.from).length === 10) from.setHours(0, 0, 0, 0);
-        where.created_at[Op.gte] = from;
-      }
-      if (req.query.to) {
-        const to = validateDate(req.query.to, '结束时间');
-        if (String(req.query.to).length === 10) to.setHours(23, 59, 59, 999);
-        where.created_at[Op.lte] = to;
-      }
-    }
+    const where = buildDealWhere(req);
     const deals = await AuctionDeal.findAll({
       where,
       attributes: {
@@ -486,7 +620,7 @@ router.get('/deals/:id/events', authRequired, async (req, res, next) => {
       order: [['occurred_at', 'ASC'], ['id', 'ASC']],
     });
     ok(res, isStaff(req)
-      ? events
+      ? events.map(formatEventStatuses)
       : events.filter(isCustomerTimelineEvent).map(formatCustomerEvent));
   } catch (error) {
     next(error);
@@ -512,8 +646,7 @@ router.post('/deals', ...staff, async (req, res, next) => {
     validateListingRequiredFields(data);
     const customerUser = data.customer_user_id ? await validateCustomerUser(data.customer_user_id) : null;
     if (data.provider_id) {
-      const provider = await Supplier.findByPk(data.provider_id);
-      if (!provider) throw new AppError('供应商不存在');
+      const provider = await validateSupplier(data.provider_id);
       data.provider_name_snapshot = provider.name;
     }
     data.customer_name_snapshot = customerUser
@@ -523,8 +656,9 @@ router.post('/deals', ...staff, async (req, res, next) => {
       assertPositiveOrNull(data[field], field);
     }
     const datePart = new Date().toISOString().slice(0, 10).replaceAll('-', '');
+    const dealNo = `AU-${datePart}-${Date.now().toString(36).toUpperCase()}${randomBytes(3).toString('hex').toUpperCase()}`;
     const deal = await AuctionDeal.create(
-      { ...data, deal_no: `AU-${datePart}-${Date.now().toString().slice(-6)}`, created_by: req.user.id },
+      { ...data, deal_no: dealNo, created_by: req.user.id },
       { transaction },
     );
     await AuctionEvent.create({
@@ -557,7 +691,10 @@ router.put('/deals/:id', ...staff, async (req, res, next) => {
     delete data.payment_amount;
     delete data.paid_at;
     if ('listing_platform_id' in data) {
-      data.listing_platform_id = await validateListingPlatform(data.listing_platform_id);
+      data.listing_platform_id = await validateListingPlatform(
+        data.listing_platform_id,
+        deal.listing_platform_id,
+      );
     }
     if ('source_url' in data) data.source_url = validateSourceUrl(data.source_url);
     if ('auction_start_at' in data) data.auction_start_at = validateDate(data.auction_start_at, '开拍时间');
@@ -565,14 +702,15 @@ router.put('/deals/:id', ...staff, async (req, res, next) => {
     const mergedListingData = { ...deal.toJSON(), ...data };
     validateListingRequiredFields(mergedListingData);
     if ('customer_user_id' in data) {
-      const customerUser = data.customer_user_id ? await validateCustomerUser(data.customer_user_id) : null;
+      const customerUser = data.customer_user_id
+        ? await validateCustomerUser(data.customer_user_id, deal.customer_user_id)
+        : null;
       data.customer_name_snapshot = customerUser
         ? customerUser.company_name || customerUser.name || customerUser.email || customerUser.phone
         : null;
     }
     if ('provider_id' in data && data.provider_id) {
-      const provider = await Supplier.findByPk(data.provider_id);
-      if (!provider) throw new AppError('供应商不存在');
+      const provider = await validateSupplier(data.provider_id, deal.provider_id);
       data.provider_name_snapshot = provider.name;
     }
     for (const field of ['dcu_amount', 'start_price', 'deposit', 'deal_price', 'payment_amount', 'delivered_dcu']) {
@@ -594,7 +732,7 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
     const deal = await AuctionDeal.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!deal) throw new AppError('交易不存在', 404);
     const {
-      to_status: toStatus,
+      to_status: requestedToStatus,
       version,
       occurred_at: occurredAt,
       remark,
@@ -602,7 +740,15 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       customer_visible: customerVisible,
       customer_contract: customerContract,
     } = req.body || {};
+    const toStatus = toDatabaseStatus(requestedToStatus, '目标交易状态');
     if (version !== undefined && Number(version) !== deal.version) throw new AppError('交易已被其他运营更新，请刷新后重试', 409);
+    // 事件时间统一解析并做时序校验，防止倒填未来或早于交易创建时间（L-3）
+    const eventTime = validateDate(occurredAt, '发生时间') || new Date();
+    if (eventTime.getTime() > Date.now() + 5 * 60 * 1000) throw new AppError('发生时间不能晚于当前时间');
+    const dealCreatedAt = deal.createdAt || deal.created_at;
+    if (dealCreatedAt && eventTime.getTime() < new Date(dealCreatedAt).getTime() - 60 * 1000) {
+      throw new AppError('发生时间不能早于交易创建时间');
+    }
     const allowedTransitions = deal.status === '争议'
       ? [deal.dispute_from_status, '已退款'].filter(Boolean)
       : TRANSITIONS[deal.status] || [];
@@ -626,9 +772,8 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       const providerId = fields.provider_id ?? deal.provider_id;
       if (!customerUserId) throw new AppError('已成交需指派客户账号');
       if (!providerId) throw new AppError('已成交需指派供应商');
-      const customer = await validateCustomerUser(customerUserId);
-      const provider = await Supplier.findByPk(providerId);
-      if (!provider) throw new AppError('供应商不存在');
+      const customer = await validateCustomerUser(customerUserId, deal.customer_user_id);
+      const provider = await validateSupplier(providerId, deal.provider_id);
       fields.customer_user_id = customer.id;
       fields.customer_name_snapshot =
         customer.company_name || customer.name || customer.email || customer.phone;
@@ -650,8 +795,7 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       assertPositiveOrNull(deliveredDcu, '交付 DCU');
       fields.provider_id = providerId;
       fields.delivered_dcu = deliveredDcu;
-      const provider = await Supplier.findByPk(providerId);
-      if (!provider) throw new AppError('供应商不存在');
+      const provider = await validateSupplier(providerId, deal.provider_id);
       if (fields.provider_id != null || !deal.provider_name_snapshot) {
         fields.provider_name_snapshot = provider.name;
       }
@@ -662,9 +806,9 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
     if (toStatus === '使用中') fields.started_at = fields.started_at ?? deal.started_at;
     const updateData = { ...fields, status: toStatus, version: deal.version + 1 };
     if (toStatus === '争议') updateData.dispute_from_status = deal.status;
-    if (toStatus === '已取消') updateData.cancelled_at = validateDate(occurredAt, '发生时间') || new Date();
-    if (toStatus === '已退款') updateData.refunded_at = validateDate(occurredAt, '发生时间') || new Date();
-    if (toStatus === '争议') updateData.disputed_at = validateDate(occurredAt, '发生时间') || new Date();
+    if (toStatus === '已取消') updateData.cancelled_at = eventTime;
+    if (toStatus === '已退款') updateData.refunded_at = eventTime;
+    if (toStatus === '争议') updateData.disputed_at = eventTime;
     if (toStatus === '已结算') {
       if (!deal.written_off_dcu || deal.settlement_unit_price == null || deal.settlement_amount == null) {
         throw new AppError('已结算需通过核销及结算确认流程完成');
@@ -683,7 +827,7 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       from_status: deal.status,
       to_status: toStatus,
       event_type: 'transition',
-      occurred_at: validateDate(occurredAt, '发生时间') || new Date(),
+      occurred_at: eventTime,
       remark: remark || null,
       customer_visible_remark: publicRemark || null,
       customer_visible: !!customerVisible,
@@ -714,11 +858,16 @@ router.post('/deals/:id/corrections', ...staff, async (req, res, next) => {
   try {
     const deal = await AuctionDeal.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!deal) throw new AppError('交易不存在', 404);
-    const { event_id: eventId, reason, corrected_status: correctedStatus, correction_data: correctionData } = req.body || {};
+    const {
+      event_id: eventId,
+      reason,
+      corrected_status: requestedCorrectedStatus,
+      correction_data: correctionData,
+    } = req.body || {};
+    const correctedStatus = toDatabaseStatus(requestedCorrectedStatus, '更正状态');
     if (!eventId || !String(reason || '').trim()) throw new AppError('请选择原事件并填写更正原因');
     const original = await AuctionEvent.findOne({ where: { id: eventId, deal_id: deal.id }, transaction });
     if (!original) throw new AppError('原事件不存在');
-    if (correctedStatus && !Object.hasOwn(TRANSITIONS, correctedStatus)) throw new AppError('更正状态无效');
     if (correctedStatus) {
       await deal.update({ status: correctedStatus, version: deal.version + 1 }, { transaction });
     }
@@ -736,7 +885,7 @@ router.post('/deals/:id/corrections', ...staff, async (req, res, next) => {
       operator_id: req.user.id,
     }, { transaction });
     await transaction.commit();
-    ok(res, event);
+    ok(res, formatEventStatuses(event));
   } catch (error) {
     await transaction.rollback();
     next(error);
@@ -902,7 +1051,7 @@ router.post('/deals/:id/usages/:usageId/writeoff', ...staff, async (req, res, ne
       operator_id: req.user.id,
     }, { transaction });
     await transaction.commit();
-    ok(res, { usage, deal_id: deal.id, status: '已核销' });
+    ok(res, { usage, deal_id: deal.id, status: toApiStatus('已核销') });
   } catch (error) {
     await transaction.rollback();
     next(error);
@@ -913,6 +1062,8 @@ router.post('/deals/:id/settlements', ...staff, async (req, res, next) => {
   try {
     const deal = await AuctionDeal.findByPk(req.params.id);
     if (!deal) throw new AppError('交易不存在', 404);
+    // 结算仅可从「已核销」经专用流程创建，禁止从待开拍/竞价中等早期状态直接跳到结算
+    if (deal.status !== '已核销') throw new AppError('仅已核销交易可创建结算单');
     const { usage_id: usageId, unit_price: unitPrice, tax_note: taxNote } = req.body || {};
     const usage = await AuctionUsage.findOne({ where: { id: usageId, deal_id: deal.id, status: 'confirmed' } });
     if (!usage) throw new AppError('请先选择已确认的用量记录');
@@ -951,6 +1102,8 @@ router.post('/deals/:id/settlements/:settlementId/confirm', ...staff, async (req
       await transaction.commit();
       return ok(res, settlement);
     }
+    // 与常规状态机一致：结算确认只能从「已核销」推进到「已结算」
+    if (deal.status !== '已核销') throw new AppError('仅已核销交易可确认结算');
     await settlement.update({ status: 'confirmed', confirmed_by: req.user.id, settled_at: new Date() }, { transaction });
     await deal.update({
       status: '已结算',
@@ -975,12 +1128,18 @@ router.post('/deals/:id/settlements/:settlementId/confirm', ...staff, async (req
 
 router.get('/export', authRequired, async (req, res, next) => {
   try {
-    const where = dealOwnerWhere(req);
+    // 与列表使用同一套筛选条件，避免导出忽略 status/source/keyword/from/to（M-2）
+    const where = buildDealWhere(req);
     const rows = await AuctionDeal.findAll({ where, include: dealInclude, order: [['id', 'DESC']] });
+    // 供应商视图在详情中已隐藏客户名称，导出同样不返回该列；成交价为公开字段保留（M-2）
     const columns = ['deal_no', 'title', 'customer_name_snapshot', 'source', 'dcu_amount', 'deal_price', 'status', 'updated_at'];
+    if (isSupplier(req)) columns.splice(columns.indexOf('customer_name_snapshot'), 1);
     const csv = [
       columns.join(','),
-      ...rows.map((row) => columns.map((field) => `"${String(row[field] ?? '').replaceAll('"', '""')}"`).join(',')),
+      ...rows.map((row) => columns.map((field) => {
+        const value = field === 'status' ? toApiStatus(row[field]) : row[field];
+        return `"${String(value ?? '').replaceAll('"', '""')}"`;
+      }).join(',')),
     ].join('\r\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="auction-deals.csv"');

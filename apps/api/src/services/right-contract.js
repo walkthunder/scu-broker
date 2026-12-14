@@ -1,6 +1,6 @@
 import { Op } from 'sequelize';
 import { RightContract } from '../models/frd-models.js';
-import { DeliveryChannel, DeliveryOrder } from '../models/index.js';
+import { DeliveryChannel, DeliveryOrder, Supplier } from '../models/index.js';
 import { AppError } from '../utils/errors.js';
 import { getPlatformParams } from './platform-config.js';
 import { getLatestPublished } from './index-price.js';
@@ -163,6 +163,13 @@ export async function createRight(body, brokerId) {
   if (!['call', 'put'].includes(kind)) throw new AppError('kind 须为 call 或 put');
   if (!buyer_id || !sku_id || !region || !qty || !strike || premium == null) {
     throw new AppError('缺少必要字段');
+  }
+  if (writer_supplier_id) {
+    const supplier = await Supplier.findOne({
+      where: { id: writer_supplier_id, deleted_at: null },
+      attributes: ['id'],
+    });
+    if (!supplier) throw new AppError('供应商不存在或已删除', 404);
   }
   if (!REGION_CODES.includes(region)) throw new AppError('无效区域');
   const params = await getPlatformParams();
