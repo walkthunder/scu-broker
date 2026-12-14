@@ -4,6 +4,24 @@ import { assert, assertEq, assertOk } from '../lib/assert.js';
 import { adminLogin, customerLogin } from '../lib/auth.js';
 
 describe('拍卖交易查询与核销', ({ it }) => {
+  /** 后端 validateListingRequiredFields 要求 11 个标的信息字段，缺一不可 */
+  function listingBody(title, extra = {}) {
+    return {
+      source: 'jd',
+      source_auction_id: `JD-${Date.now()}`,
+      source_url: `https://paimai.jd.com/${Date.now()}`,
+      title,
+      auction_method: '总价拍卖',
+      usage_period_months: 12,
+      dcu_amount: 100,
+      start_price: 10,
+      deposit: 1,
+      auction_start_at: '2026-12-01T10:00:00.000Z',
+      auction_end_at: '2026-12-02T10:00:00.000Z',
+      ...extra,
+    };
+  }
+
   it('PAGE-AUCTION 创建、隔离、状态事件和核销', ['PAGE-AUCTION', 'PAGE-LISTINGS'], async () => {
     const admin = await adminLogin();
     const buyer = await customerLogin('buyer@comprix.local');
@@ -38,15 +56,11 @@ describe('拍卖交易查询与核销', ({ it }) => {
     const created = await req('/auction/deals', {
       method: 'POST',
       headers: auth(admin.token),
-      body: {
+      body: listingBody(`functional auction ${Date.now()}`, {
         customer_user_id: buyer.user.id,
         provider_id: provider.id,
         listing_platform_id: platform.id,
-        source: 'jd',
-        title: `functional auction ${Date.now()}`,
-        dcu_amount: 100,
-        start_price: 10,
-      },
+      }),
     });
     assertOk(created, 'create auction deal');
     const dealId = created.json.data.id;
@@ -65,7 +79,10 @@ describe('拍卖交易查询与核销', ({ it }) => {
     const selectedStatus = await req('/auction/deals', {
       method: 'POST',
       headers: auth(admin.token),
-      body: { title: `selected initial status ${Date.now()}`, status: '竞价中' },
+      body: listingBody(`selected initial status ${Date.now()}`, {
+        listing_platform_id: platform.id,
+        status: '竞价中',
+      }),
     });
     assertOk(selectedStatus, 'create auction deal with selected initial status');
     assertEq(selectedStatus.json.data.status, '待开拍');
@@ -77,7 +94,7 @@ describe('拍卖交易查询与核销', ({ it }) => {
     const unassigned = await req('/auction/deals', {
       method: 'POST',
       headers: auth(admin.token),
-      body: { source: 'jd', title: `unassigned auction ${Date.now()}` },
+      body: listingBody(`unassigned auction ${Date.now()}`, { listing_platform_id: platform.id }),
     });
     assertOk(unassigned, 'create auction deal without customer or provider');
     assertEq(unassigned.json.data.customer_user_id, null);
@@ -87,7 +104,10 @@ describe('拍卖交易查询与核销', ({ it }) => {
     const invalidInitialStatus = await req('/auction/deals', {
       method: 'POST',
       headers: auth(admin.token),
-      body: { title: `invalid initial status ${Date.now()}`, status: '已结算' },
+      body: listingBody(`invalid initial status ${Date.now()}`, {
+        listing_platform_id: platform.id,
+        status: '已结算',
+      }),
     });
     assertOk(invalidInitialStatus, 'create ignores client-provided initial status and uses default');
     assertEq(invalidInitialStatus.json.data.status, '待开拍');
@@ -117,7 +137,10 @@ describe('拍卖交易查询与核销', ({ it }) => {
     const cancelled = await req('/auction/deals', {
       method: 'POST',
       headers: auth(admin.token),
-      body: { customer_user_id: buyer.user.id, source: 'jd', title: `cancelled auction ${Date.now()}` },
+      body: listingBody(`cancelled auction ${Date.now()}`, {
+        customer_user_id: buyer.user.id,
+        listing_platform_id: platform.id,
+      }),
     });
     assertOk(cancelled, 'create assigned deal for cancelled listing check');
     const cancelledStatus = await req(`/auction/deals/${cancelled.json.data.id}/transition`, {
@@ -177,12 +200,11 @@ describe('拍卖交易查询与核销', ({ it }) => {
     const disputeDeal = await req('/auction/deals', {
       method: 'POST',
       headers: auth(admin.token),
-      body: {
+      body: listingBody(`dispute resolution ${Date.now()}`, {
         customer_user_id: buyer.user.id,
         provider_id: provider.id,
-        source: 'jd',
-        title: `dispute resolution ${Date.now()}`,
-      },
+        listing_platform_id: platform.id,
+      }),
     });
     assertOk(disputeDeal, 'create deal for dispute resolution');
     const disputeDealId = disputeDeal.json.data.id;
@@ -232,5 +254,46 @@ describe('拍卖交易查询与核销', ({ it }) => {
     const customerEvents = await req(`/auction/deals/${dealId}/events`, { headers: auth(buyer.token) });
     assertOk(customerEvents);
     assert(customerEvents.json.data.some((event) => event.to_status === '竞价中'), 'customer event endpoint includes status transitions');
+  });
+
+  it('PAGE-AUCTION-SETTLE 结算只能从已核销推进', ['PAGE-AUCTION'], async () => {
+    const admin = await adminLogin();
+    const buyer = await customerLogin('buyer@comprix.local');
+    const platforms = await req('/admin/listing-center/platforms', { headers: auth(admin.token) });
+    assertOk(platforms);
+    const providers = await req('/auction/admin/providers', { headers: auth(admin.token) });
+    assertOk(providers);
+
+    const draft = await req('/auction/deals', {
+      method: 'POST',
+      headers: auth(admin.token),
+      body: listingBody(`settlement guard ${Date.now()}`, {
+        customer_user_id: buyer.user.id,
+        provider_id: providers.json.data[0].id,
+        listing_platform_id: platforms.json.data[0].id,
+      }),
+    });
+    assertOk(draft, 'create deal in 待开拍');
+    const dealId = draft.json.data.id;
+
+    // 早期状态即使有用量，也不允许创建结算单（H-1 回归）
+    const usage = await req(`/auction/deals/${dealId}/usages`, {
+      method: 'POST',
+      headers: auth(admin.token),
+      body: { period: '2026-12', provider_dcu: 10, platform_dcu: 10, accepted_dcu: 10 },
+    });
+    assertOk(usage, 'create usage on draft deal');
+    const confirmUsage = await req(`/auction/deals/${dealId}/usages/${usage.json.data.id}/confirm`, {
+      method: 'POST', headers: auth(admin.token), body: {},
+    });
+    assertOk(confirmUsage, 'confirm usage');
+    const earlySettlement = await req(`/auction/deals/${dealId}/settlements`, {
+      method: 'POST',
+      headers: auth(admin.token),
+      body: { usage_id: usage.json.data.id, unit_price: 10 },
+    });
+    assert(!earlySettlement.ok, 'settlement rejected before 已核销');
+    const after = await req(`/auction/deals/${dealId}`, { headers: auth(admin.token) });
+    assertEq(after.json.data.status, '待开拍', 'status unchanged after rejected settlement');
   });
 });
