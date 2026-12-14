@@ -423,6 +423,11 @@ router.get('/listings', authRequired, async (req, res, next) => {
   }
 });
 
+// LIKE 通配符转义：% 与 _ 按字面匹配，避免 keyword=% 命中全量（L-1）
+function escapeLike(value) {
+  return String(value).replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
+}
+
 // 列表与导出共用的筛选条件构造，保证导出与页面查询口径一致（M-2）
 function buildDealWhere(req) {
   const where = dealOwnerWhere(req);
@@ -441,9 +446,10 @@ function buildDealWhere(req) {
   }
   if (req.query.customer_user_id && isStaff(req)) where.customer_user_id = req.query.customer_user_id;
   if (req.query.keyword) {
+    const pattern = `%${escapeLike(req.query.keyword)}%`;
     where[Op.or] = [
-      { title: { [Op.like]: `%${req.query.keyword}%` } },
-      { deal_no: { [Op.like]: `%${req.query.keyword}%` } },
+      { title: { [Op.like]: pattern } },
+      { deal_no: { [Op.like]: pattern } },
     ];
   }
   if (req.query.from || req.query.to) {
