@@ -163,6 +163,12 @@ function formatDeal(deal, {
       json.customer = { name, company_name: companyName };
     }
   }
+  if (customerView) {
+    // 供应商结算价与税注属于内部对账字段，不向客户暴露（M-1）
+    delete json.settlement_unit_price;
+    delete json.settlement_amount;
+    delete json.settlement_tax_note;
+  }
   if (!includePrivate) {
     delete json.note;
     json.events = (json.events || []).filter(isCustomerTimelineEvent).map(formatCustomerEvent);
@@ -173,6 +179,14 @@ function formatDeal(deal, {
     ));
     json.usages = (json.usages || []).filter((usage) => usage.status === 'confirmed');
     json.settlements = (json.settlements || []).filter((settlement) => settlement.status === 'confirmed');
+    if (customerView) {
+      // 客户只看己方结算金额/税注，供应商结算单价属内部对账数据（M-1）
+      json.settlements = json.settlements.map((settlement) => {
+        const item = settlement.toJSON ? settlement.toJSON() : settlement;
+        delete item.unit_price;
+        return item;
+      });
+    }
   }
   return json;
 }
