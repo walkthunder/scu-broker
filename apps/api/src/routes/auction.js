@@ -414,40 +414,48 @@ router.get('/listings', authRequired, async (req, res, next) => {
   }
 });
 
+// 列表与导出共用的筛选条件构造，保证导出与页面查询口径一致（M-2）
+function buildDealWhere(req) {
+  const where = dealOwnerWhere(req);
+  if (req.query.status) {
+    if (!Object.hasOwn(TRANSITIONS, req.query.status)) throw new AppError('交易状态无效');
+    where.status = req.query.status;
+  }
+  if (req.query.source) {
+    if (!['jd', 'ali', 'other'].includes(req.query.source)) throw new AppError('来源平台无效');
+    where.source = req.query.source;
+  }
+  if (req.query.listing_platform_id) {
+    const platformId = Number(req.query.listing_platform_id);
+    if (!Number.isInteger(platformId) || platformId < 1) throw new AppError('挂牌渠道无效');
+    where.listing_platform_id = platformId;
+  }
+  if (req.query.customer_user_id && isStaff(req)) where.customer_user_id = req.query.customer_user_id;
+  if (req.query.keyword) {
+    where[Op.or] = [
+      { title: { [Op.like]: `%${req.query.keyword}%` } },
+      { deal_no: { [Op.like]: `%${req.query.keyword}%` } },
+    ];
+  }
+  if (req.query.from || req.query.to) {
+    where.created_at = {};
+    if (req.query.from) {
+      const from = validateDate(req.query.from, '开始时间');
+      if (String(req.query.from).length === 10) from.setHours(0, 0, 0, 0);
+      where.created_at[Op.gte] = from;
+    }
+    if (req.query.to) {
+      const to = validateDate(req.query.to, '结束时间');
+      if (String(req.query.to).length === 10) to.setHours(23, 59, 59, 999);
+      where.created_at[Op.lte] = to;
+    }
+  }
+  return where;
+}
+
 router.get('/deals', authRequired, async (req, res, next) => {
   try {
-    const where = dealOwnerWhere(req);
-    if (req.query.status) where.status = req.query.status;
-    if (req.query.status && !Object.hasOwn(TRANSITIONS, req.query.status)) throw new AppError('交易状态无效');
-    if (req.query.source && !['jd', 'ali', 'other'].includes(req.query.source)) {
-      throw new AppError('来源平台无效');
-    }
-    if (req.query.source) where.source = req.query.source;
-    if (req.query.listing_platform_id) {
-      const platformId = Number(req.query.listing_platform_id);
-      if (!Number.isInteger(platformId) || platformId < 1) throw new AppError('挂牌渠道无效');
-      where.listing_platform_id = platformId;
-    }
-    if (req.query.customer_user_id && isStaff(req)) where.customer_user_id = req.query.customer_user_id;
-    if (req.query.keyword) {
-      where[Op.or] = [
-        { title: { [Op.like]: `%${req.query.keyword}%` } },
-        { deal_no: { [Op.like]: `%${req.query.keyword}%` } },
-      ];
-    }
-    if (req.query.from || req.query.to) {
-      where.created_at = {};
-      if (req.query.from) {
-        const from = validateDate(req.query.from, '开始时间');
-        if (String(req.query.from).length === 10) from.setHours(0, 0, 0, 0);
-        where.created_at[Op.gte] = from;
-      }
-      if (req.query.to) {
-        const to = validateDate(req.query.to, '结束时间');
-        if (String(req.query.to).length === 10) to.setHours(23, 59, 59, 999);
-        where.created_at[Op.lte] = to;
-      }
-    }
+    const where = buildDealWhere(req);
     const deals = await AuctionDeal.findAll({
       where,
       attributes: {
@@ -993,9 +1001,12 @@ router.post('/deals/:id/settlements/:settlementId/confirm', ...staff, async (req
 
 router.get('/export', authRequired, async (req, res, next) => {
   try {
-    const where = dealOwnerWhere(req);
+    // 与列表使用同一套筛选条件，避免导出忽略 status/source/keyword/from/to（M-2）
+    const where = buildDealWhere(req);
     const rows = await AuctionDeal.findAll({ where, include: dealInclude, order: [['id', 'DESC']] });
+    // 供应商视图在详情中已隐藏客户名称，导出同样不返回该列；成交价为公开字段保留（M-2）
     const columns = ['deal_no', 'title', 'customer_name_snapshot', 'source', 'dcu_amount', 'deal_price', 'status', 'updated_at'];
+    if (isSupplier(req)) columns.splice(columns.indexOf('customer_name_snapshot'), 1);
     const csv = [
       columns.join(','),
       ...rows.map((row) => columns.map((field) => `"${String(row[field] ?? '').replaceAll('"', '""')}"`).join(',')),
