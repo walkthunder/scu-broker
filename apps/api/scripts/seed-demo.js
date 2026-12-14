@@ -2,7 +2,6 @@
  * 演示/联调数据：在基础 seed 之上追加客户、进行中询价、已成交样例。
  * 幂等：按固定 phone / 备注标记查找。
  */
-import bcrypt from 'bcryptjs';
 import { sequelize } from '../src/config/database.js';
 import {
   User,
@@ -35,7 +34,6 @@ async function seedDemo() {
     throw new Error('请先运行 npm run db:seed');
   }
 
-  const hash = await bcrypt.hash('unused', 10);
   const customers = [
     { phone: '13911110001', name: '演示客户A', company_name: '星河智能' },
     { phone: '13911110002', name: '演示客户B', company_name: '云图科技' },

@@ -16,6 +16,21 @@ import {
   ForwardContract,
 } from '../src/models/index.js';
 import { todayShanghai, addDaysShanghai } from '../src/utils/market.js';
+import {
+  assertUniqueSeedPasswords,
+  requireStrongSeedPassword,
+  seedAccountCredentials,
+} from './seed-account-credentials.js';
+
+async function loadSeedPasswords() {
+  const passwords = {};
+  for (const account of seedAccountCredentials) {
+    const user = await User.findOne({ where: account.where });
+    if (!user?.password_hash) passwords[account.env] = requireStrongSeedPassword(account.env);
+  }
+  assertUniqueSeedPasswords(passwords);
+  return passwords;
+}
 
 async function ensureDealFeedOrderIdNullable() {
   try {
@@ -32,7 +47,10 @@ async function seed() {
   await ensureDealFeedOrderIdNullable();
   await sequelize.sync({ alter: true });
 
-  const hash = await bcrypt.hash(config.admin.password, 10);
+  const seedPasswords = await loadSeedPasswords();
+  const hash = seedPasswords.ADMIN_PASSWORD
+    ? await bcrypt.hash(seedPasswords.ADMIN_PASSWORD, 10)
+    : null;
   const [admin] = await User.findOrCreate({
     where: { phone: config.admin.phone },
     defaults: {
@@ -43,20 +61,21 @@ async function seed() {
       email: 'admin@comprix.local',
     },
   });
-  if (!admin.password_hash) {
+  if (!admin.password_hash && hash) {
     admin.password_hash = hash;
     admin.role = 'admin';
     await admin.save();
   }
 
   const brokers = [
-    { phone: '13800000001', name: 'Broker 张', password: 'broker123' },
-    { phone: '13800000002', name: 'Broker 李', password: 'broker123' },
-    { phone: '13800000003', name: 'Broker 王', password: 'broker123' },
+    { phone: '13800000001', name: 'Broker 张', passwordEnv: 'SEED_BROKER_1_PASSWORD' },
+    { phone: '13800000002', name: 'Broker 李', passwordEnv: 'SEED_BROKER_2_PASSWORD' },
+    { phone: '13800000003', name: 'Broker 王', passwordEnv: 'SEED_BROKER_3_PASSWORD' },
   ];
   for (const b of brokers) {
-    const ph = await bcrypt.hash(b.password, 10);
-    await User.findOrCreate({
+    const password = seedPasswords[b.passwordEnv];
+    const ph = password ? await bcrypt.hash(password, 10) : null;
+    const [broker] = await User.findOrCreate({
       where: { phone: b.phone },
       defaults: {
         phone: b.phone,
@@ -66,6 +85,10 @@ async function seed() {
         email: `${b.phone}@comprix.local`,
       },
     });
+    if (!broker.password_hash && ph) {
+      broker.password_hash = ph;
+      await broker.save();
+    }
   }
 
   const skuDefs = [
@@ -301,21 +324,24 @@ async function seed() {
   }
 
   // 远期对冲双方（邮箱密码登录）
-  const customerPass = await bcrypt.hash('Pass1234!', 10);
   for (const c of [
     {
       phone: '13900001001',
       email: 'buyer@comprix.local',
       name: '买方·星云AI',
       company_name: '星云智能',
+      passwordEnv: 'SEED_BUYER_PASSWORD',
     },
     {
       phone: '13900001002',
       email: 'seller@comprix.local',
       name: '卖方·云海算力',
       company_name: '云海算力',
+      passwordEnv: 'SEED_SELLER_PASSWORD',
     },
   ]) {
+    const password = seedPasswords[c.passwordEnv];
+    const customerPass = password ? await bcrypt.hash(password, 10) : null;
     const [u] = await User.findOrCreate({
       where: { email: c.email },
       defaults: {
@@ -327,7 +353,7 @@ async function seed() {
         password_hash: customerPass,
       },
     });
-    if (!u.password_hash) {
+    if (!u.password_hash && customerPass) {
       u.password_hash = customerPass;
       u.email = c.email;
       await u.save();
@@ -484,7 +510,8 @@ async function seed() {
   }
   // 卖方演示入金由 seed-buyer-holdings-demo 幂等补齐（避免重复 seed 叠账）
 
-  const partnerPass = await bcrypt.hash('partner123', 10);
+  const partnerPassword = seedPasswords.SEED_PARTNER_PASSWORD;
+  const partnerPass = partnerPassword ? await bcrypt.hash(partnerPassword, 10) : null;
   const [partnerUser] = await User.findOrCreate({
     where: { phone: '13900002001' },
     defaults: {
@@ -498,7 +525,9 @@ async function seed() {
   });
   partnerUser.role = 'partner';
   partnerUser.supplier_id = runze.id;
-  partnerUser.password_hash = partnerPass;
+  if (!partnerUser.password_hash && partnerPass) {
+    partnerUser.password_hash = partnerPass;
+  }
   await partnerUser.save();
 
   for (const skuName of ['H100', 'H200', 'PPU', '算力 Token']) {
@@ -574,10 +603,11 @@ async function seed() {
   }
 
   console.log('Seed done.');
-  console.log(`Admin login: ${config.admin.phone} / ${config.admin.password}`);
-  console.log('Broker login: 13800000001 / broker123');
-  console.log('Customer: buyer@comprix.local / Pass1234!  (seller@comprix.local，均已开通交割白名单)');
-  console.log('Partner: partner@comprix.local / partner123 (或手机 13900002001)');
+  console.log(`Admin login: ${config.admin.phone}`);
+  console.log('Broker login: 13800000001');
+  console.log('Customer login: buyer@comprix.local / seller@comprix.local (均已开通交割白名单)');
+  console.log('Partner login: partner@comprix.local / 13900002001');
+  console.log('Seed passwords are read from environment and are never printed.');
   console.log(
     'Indices:',
     seededIndices.map((x) => x.idx.code).join(', ') || '(none)',

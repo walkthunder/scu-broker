@@ -5,7 +5,7 @@ import { customerLogin, ensureCustomer, adminLogin, auth } from '../lib/auth.js'
 
 async function prepareRfq() {
   const email = `u${Date.now()}@test.local`;
-  const { token: ctoken, user } = await ensureCustomer(email, 'Pass1234!', {
+  const { token: ctoken, user } = await ensureCustomer(email, 'TestOnlyPassword2026!', {
     name: '报价客户',
     company_name: '报价公司',
   });

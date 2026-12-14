@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, setAuth, isLoggedIn } from '../api';
+import { PASSWORD_HELP_TEXT, passwordValidationMessage } from '../password-policy';
 
 const route = useRoute();
 const router = useRouter();
@@ -80,6 +81,11 @@ async function submitLogin() {
 
 async function submitRegister() {
   err.value = '';
+  const passwordError = passwordValidationMessage(password.value);
+  if (passwordError) {
+    err.value = passwordError;
+    return;
+  }
   if (password.value !== password2.value) {
     err.value = '两次密码不一致';
     return;
@@ -109,6 +115,11 @@ async function submitRegister() {
 
 async function submitReset() {
   err.value = '';
+  const passwordError = passwordValidationMessage(password.value);
+  if (passwordError) {
+    err.value = passwordError;
+    return;
+  }
   if (password.value !== password2.value) {
     err.value = '两次密码不一致';
     return;
@@ -217,10 +228,13 @@ function onSubmit() {
           type="password"
           class="mt-1.5 w-full"
           :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-          minlength="8"
+          :minlength="mode === 'login' ? 1 : 12"
+          :maxlength="mode === 'login' ? undefined : 72"
           required
         />
       </label>
+
+      <p v-if="mode !== 'login'" class="text-xs text-slate-400">{{ PASSWORD_HELP_TEXT }}</p>
 
       <label v-if="mode !== 'login'" class="field-label">
         确认密码
@@ -229,7 +243,8 @@ function onSubmit() {
           type="password"
           class="mt-1.5 w-full"
           autocomplete="new-password"
-          minlength="8"
+          minlength="12"
+          maxlength="72"
           required
         />
       </label>

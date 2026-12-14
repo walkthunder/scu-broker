@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue';
 import { api, currentUser } from '../api';
+import { PASSWORD_HELP_TEXT, passwordValidationMessage } from '../password-policy';
 
 const oldPassword = ref('');
 const newPassword = ref('');
@@ -12,6 +13,11 @@ const busy = ref(false);
 async function submit() {
   err.value = '';
   msg.value = '';
+  const passwordError = passwordValidationMessage(newPassword.value);
+  if (passwordError) {
+    err.value = passwordError;
+    return;
+  }
   if (newPassword.value !== newPassword2.value) {
     err.value = '两次新密码不一致';
     return;
@@ -53,12 +59,13 @@ async function submit() {
       </label>
       <label class="field-label">
         新密码
-        <input v-model="newPassword" type="password" class="mt-1.5 w-full" required minlength="8" />
+        <input v-model="newPassword" type="password" class="mt-1.5 w-full" required minlength="12" maxlength="72" />
       </label>
       <label class="field-label">
         确认新密码
-        <input v-model="newPassword2" type="password" class="mt-1.5 w-full" required minlength="8" />
+        <input v-model="newPassword2" type="password" class="mt-1.5 w-full" required minlength="12" maxlength="72" />
       </label>
+      <p class="text-xs text-slate-400">{{ PASSWORD_HELP_TEXT }}</p>
       <p v-if="msg" class="text-sm text-emerald-400">{{ msg }}</p>
       <p v-if="err" class="text-sm text-rose-400">{{ err }}</p>
       <button type="submit" class="btn-primary w-full" :disabled="busy">

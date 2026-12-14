@@ -5,6 +5,10 @@ import { Supplier, User, Sku } from '../models/index.js';
 import { AppError } from '../utils/errors.js';
 import { sequelize } from '../config/database.js';
 import { REGION_CODES } from '../constants/platform.js';
+import {
+  generateStrongPassword,
+  passwordValidationMessage,
+} from '../utils/password-policy.js';
 
 export async function submitPartnerApplication(body) {
   const { company_name, contact_name, phone, email, regions, skus, note } = body;
@@ -71,7 +75,9 @@ export async function reviewPartnerApplication(id, reviewerId, { approve, review
 
     const email = app.email || `partner_${app.id}@comprix.local`;
     const phone = app.phone || `139${String(10000000 + app.id).slice(-8)}`;
-    const plain = password || `Partner${app.id}!`;
+    const plain = password || generateStrongPassword();
+    const passwordError = passwordValidationMessage(plain);
+    if (passwordError) throw new AppError(passwordError);
     const hash = await bcrypt.hash(plain, 10);
     let user = await User.findOne({
       where: { email },

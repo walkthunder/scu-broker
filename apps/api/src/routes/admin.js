@@ -33,6 +33,7 @@ import { todayShanghai } from '../utils/market.js';
 import { expirePendingQuotes, ensureDealFeedDraft } from '../services/deal-feed.js';
 import { DealFeed } from '../models/index.js';
 import accountRoutes from './admin-accounts.js';
+import { passwordValidationMessage } from '../utils/password-policy.js';
 
 const router = Router();
 const staff = [authRequired, requireRoles('broker', 'admin')];
@@ -308,7 +309,8 @@ router.post('/customer-companies/:id/accounts', ...staff, async (req, res, next)
     if (!email && !phone) throw new AppError('请填写邮箱或手机号');
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(email)) throw new AppError('邮箱格式不正确');
     if (phone && !/^1\d{10}$/.test(phone)) throw new AppError('手机号格式不正确');
-    if (password.length < 8) throw new AppError('初始密码至少 8 位');
+    const passwordError = passwordValidationMessage(password);
+    if (passwordError) throw new AppError(passwordError);
     const duplicateConditions = [];
     if (email) duplicateConditions.push({ email });
     if (phone) duplicateConditions.push({ phone });
@@ -510,7 +512,8 @@ router.post('/suppliers/:id/accounts', ...staff, async (req, res, next) => {
     if (!email && !phone) throw new AppError('请填写邮箱或手机号');
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(email)) throw new AppError('邮箱格式不正确');
     if (phone && !/^1\d{10}$/.test(phone)) throw new AppError('手机号格式不正确');
-    if (password.length < 8) throw new AppError('初始密码至少 8 位');
+    const passwordError = passwordValidationMessage(password);
+    if (passwordError) throw new AppError(passwordError);
     const duplicateConditions = [];
     if (email) duplicateConditions.push({ email });
     if (phone) duplicateConditions.push({ phone });

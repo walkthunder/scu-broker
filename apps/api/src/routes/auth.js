@@ -6,10 +6,10 @@ import { User, OtpCode } from '../models/index.js';
 import { signToken, authRequired } from '../middleware/auth.js';
 import { AppError, ok } from '../utils/errors.js';
 import { sendEmail } from '../services/notify.js';
+import { passwordValidationMessage } from '../utils/password-policy.js';
 
 const router = Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
-const MIN_PASSWORD = 8;
 
 function normalizeEmail(raw) {
   return String(raw || '').trim().toLowerCase();
@@ -20,9 +20,8 @@ function assertEmail(email) {
 }
 
 function assertPassword(password) {
-  if (!password || String(password).length < MIN_PASSWORD) {
-    throw new AppError(`密码至少 ${MIN_PASSWORD} 位`);
-  }
+  const message = passwordValidationMessage(password);
+  if (message) throw new AppError(message);
 }
 
 function randomOtp() {

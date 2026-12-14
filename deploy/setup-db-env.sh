@@ -1,6 +1,58 @@
 #!/bin/bash
 set -euo pipefail
 
+validate_password() {
+  local name="$1"
+  local value="$2"
+  local byte_count
+
+  if (( ${#value} < 12 )) \
+    || [[ ! "$value" =~ [A-Z] ]] \
+    || [[ ! "$value" =~ [a-z] ]] \
+    || [[ ! "$value" =~ [0-9] ]] \
+    || [[ ! "$value" =~ [^A-Za-z0-9] ]] \
+    || [[ "$value" =~ [[:space:]] ]]; then
+    echo "$name must be at least 12 characters, include uppercase, lowercase, a digit, and a symbol, and contain no whitespace." >&2
+    exit 1
+  fi
+
+  byte_count=$(LC_ALL=C printf '%s' "$value" | wc -c | tr -d ' ')
+  if (( byte_count > 72 )); then
+    echo "$name must not exceed 72 UTF-8 bytes." >&2
+    exit 1
+  fi
+}
+
+for key in \
+  ADMIN_PASSWORD \
+  SEED_BROKER_1_PASSWORD \
+  SEED_BROKER_2_PASSWORD \
+  SEED_BROKER_3_PASSWORD \
+  SEED_BUYER_PASSWORD \
+  SEED_SELLER_PASSWORD \
+  SEED_PARTNER_PASSWORD
+do
+  if [[ -z "${!key:-}" ]]; then
+    echo "Missing required seed credential: $key" >&2
+    exit 1
+  fi
+  validate_password "$key" "${!key}"
+done
+
+seed_passwords=(
+  "$ADMIN_PASSWORD"
+  "$SEED_BROKER_1_PASSWORD"
+  "$SEED_BROKER_2_PASSWORD"
+  "$SEED_BROKER_3_PASSWORD"
+  "$SEED_BUYER_PASSWORD"
+  "$SEED_SELLER_PASSWORD"
+  "$SEED_PARTNER_PASSWORD"
+)
+if (( $(printf '%s\n' "${seed_passwords[@]}" | LC_ALL=C sort -u | wc -l) != ${#seed_passwords[@]} )); then
+  echo "Seed account passwords must be unique." >&2
+  exit 1
+fi
+
 DB_PASS=$(openssl rand -base64 24 | tr -d '/+=' | head -c 24)
 JWT=$(openssl rand -hex 32)
 
@@ -35,8 +87,14 @@ OSS_ECS_ROLE_NAME=${OSS_ECS_ROLE_NAME:-}
 PUBLIC_PATH_PREFIX=/scu
 SMS_ENABLED=false
 ADMIN_PHONE=13800000000
-ADMIN_PASSWORD=admin123
+ADMIN_PASSWORD=${ADMIN_PASSWORD}
 ADMIN_NAME=管理员
+SEED_BROKER_1_PASSWORD=${SEED_BROKER_1_PASSWORD}
+SEED_BROKER_2_PASSWORD=${SEED_BROKER_2_PASSWORD}
+SEED_BROKER_3_PASSWORD=${SEED_BROKER_3_PASSWORD}
+SEED_BUYER_PASSWORD=${SEED_BUYER_PASSWORD}
+SEED_SELLER_PASSWORD=${SEED_SELLER_PASSWORD}
+SEED_PARTNER_PASSWORD=${SEED_PARTNER_PASSWORD}
 SMTP_HOST=
 SMTP_PORT=465
 SMTP_USER=

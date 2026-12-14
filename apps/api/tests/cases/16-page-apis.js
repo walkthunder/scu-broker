@@ -7,11 +7,12 @@ import { req } from '../lib/http.js';
 import { assert, assertOk, assertEq, assertFail } from '../lib/assert.js';
 import { adminLogin, customerLogin, auth } from '../lib/auth.js';
 import { todayShanghai } from '../../src/utils/market.js';
+const seededPartnerPassword = process.env.SEED_PARTNER_PASSWORD;
 
 async function partnerLogin() {
   const login = await req('/admin/login', {
     method: 'POST',
-    body: { phone: '13900002001', password: 'partner123' },
+    body: { phone: '13900002001', password: seededPartnerPassword },
   });
   assertOk(login, 'partner login');
   return { token: login.json.data.token, user: login.json.data.user };

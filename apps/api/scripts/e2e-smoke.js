@@ -31,7 +31,7 @@ console.log('rfq', rfq.data.id);
 
 const admin = await req('/admin/login', {
   method: 'POST',
-  body: { phone: '13800000000', password: 'admin123' },
+  body: { phone: '13800000000', password: process.env.ADMIN_PASSWORD },
 });
 const atoken = admin.data.token;
 
