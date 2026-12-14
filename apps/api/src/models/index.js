@@ -42,6 +42,7 @@ export const CustomerCompany = sequelize.define(
     credit_code: { type: DataTypes.STRING(18), allowNull: true, unique: true },
     contact_name: { type: DataTypes.STRING(100), allowNull: true },
     contact_phone: { type: DataTypes.STRING(50), allowNull: true },
+    deleted_at: { type: DataTypes.DATE, allowNull: true },
   },
   { tableName: 'customer_companies' },
 );
@@ -88,6 +89,7 @@ export const Supplier = sequelize.define(
       defaultValue: 'active',
     },
     note: { type: DataTypes.TEXT, allowNull: true },
+    deleted_at: { type: DataTypes.DATE, allowNull: true },
   },
   { tableName: 'suppliers' },
 );

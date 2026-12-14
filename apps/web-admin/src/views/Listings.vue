@@ -179,6 +179,7 @@ function open(row) {
       note: l.note || '',
       channels: (l.channels || []).map((c) => ({
         platform_id: c.platform_id,
+        platform_name: c.platform?.name || '',
         venue_code: c.venue_code || '',
         channel_label: c.channel_label || '',
         start_price: c.start_price ? Number(c.start_price) : null,
@@ -446,6 +447,12 @@ async function remove(row) {
           <div class="spec-grid">
             <el-form-item label="挂牌机构" required>
               <el-select v-model="c.platform_id" placeholder="选择机构">
+                <el-option
+                  v-if="c.platform_name && !platforms.some((p) => p.id === c.platform_id)"
+                  :label="`${c.platform_name}（已删除）`"
+                  :value="c.platform_id"
+                  disabled
+                />
                 <el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id" />
               </el-select>
             </el-form-item>

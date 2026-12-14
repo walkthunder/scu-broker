@@ -8,6 +8,7 @@
 | **[docs/产品设计与需求.md](docs/产品设计与需求.md)** | **唯一**设计目标与需求（含规则与验收细则） |
 | [docs/feature/changes/auction-trade-reconciliation/proposal.md](docs/feature/changes/auction-trade-reconciliation/proposal.md) | 拍卖交易查询与核销系统变更提案（待实施/验收；标的信息必填，订单信息在状态登记时填写） |
 | [docs/feature/changes/auction-status-api-english/proposal.md](docs/feature/changes/auction-status-api-english/proposal.md) | 拍卖交易状态 API 使用英文代码，界面保留中文文案 |
+| [docs/feature/changes/admin-master-data-soft-delete/proposal.md](docs/feature/changes/admin-master-data-soft-delete/proposal.md) | 客户、供应商和挂牌渠道支持 Admin 逻辑删除 |
 | [docs/feature/changes/customer-contract-customer-access/proposal.md](docs/feature/changes/customer-contract-customer-access/proposal.md) | 客户查看所属拍卖交易的客户合同 |
 | **[docs/测试说明.md](docs/测试说明.md)** | 三端页面接口覆盖矩阵、缺口与跑测方式 |
 | [deploy/README.md](deploy/README.md) | 生产部署、访问地址、脚本 |

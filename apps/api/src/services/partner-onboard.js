@@ -52,16 +52,22 @@ export async function reviewPartnerApplication(id, reviewerId, { approve, review
       return app;
     }
 
-    const [supplier] = await Supplier.findOrCreate({
+    let supplier = await Supplier.findOne({
       where: { name: app.company_name },
-      defaults: {
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+    if (supplier?.deleted_at) {
+      throw new AppError('该供应商资料已删除，无法开通伙伴账号');
+    }
+    if (!supplier) {
+      supplier = await Supplier.create({
         name: app.company_name,
         display_name: app.company_name,
         contact_name: app.contact_name,
         contact_phone: app.phone,
-      },
-      transaction: t,
-    });
+      }, { transaction: t });
+    }
 
     const email = app.email || `partner_${app.id}@comprix.local`;
     const phone = app.phone || `139${String(10000000 + app.id).slice(-8)}`;

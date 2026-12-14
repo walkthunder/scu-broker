@@ -19,6 +19,7 @@ export const ListingPlatform = sequelize.define(
     contact_phone: { type: DataTypes.STRING(50), allowNull: true },
     active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     note: { type: DataTypes.STRING(255), allowNull: true },
+    deleted_at: { type: DataTypes.DATE, allowNull: true },
   },
   { tableName: 'listing_platforms' },
 );

@@ -6,6 +6,7 @@ import {
   AuctionEvent,
   AuctionSettlement,
   AuctionUsage,
+  CustomerCompany,
   ListingPlatform,
   Supplier,
   User,
@@ -361,22 +362,51 @@ function validateListingRequiredFields(data) {
   }
 }
 
-async function validateCustomerUser(userId) {
+async function validateCustomerUser(userId, existingUserId = null) {
   const user = await User.findOne({
     where: { id: userId, role: 'customer', blacklisted: false },
-    attributes: ['id', 'name', 'company_name', 'email', 'phone'],
+    attributes: ['id', 'name', 'company_name', 'email', 'phone', 'customer_company_id'],
   });
   if (!user) throw new AppError('请选择有效的客户账号');
+  if (user.customer_company_id != null) {
+    const company = await CustomerCompany.findOne({
+      where: { id: user.customer_company_id, deleted_at: null },
+      attributes: ['id'],
+    });
+    if (!company && Number(existingUserId) !== Number(user.id)) {
+      throw new AppError('客户资料已删除，不能指派该客户账号');
+    }
+  }
   return user;
 }
 
-async function validateListingPlatform(platformId) {
+async function validateListingPlatform(platformId, existingPlatformId = null) {
   if (platformId == null || platformId === '') return null;
   const id = Number(platformId);
   if (!Number.isInteger(id) || id < 1) throw new AppError('挂牌渠道无效');
-  const platform = await ListingPlatform.findByPk(id);
-  if (!platform) throw new AppError('挂牌渠道不存在');
-  return platform.id;
+  const platform = await ListingPlatform.findOne({
+    where: { id, deleted_at: null },
+  });
+  if (platform) return platform.id;
+  if (existingPlatformId != null && Number(existingPlatformId) === id) {
+    const historicalPlatform = await ListingPlatform.findByPk(id);
+    if (historicalPlatform) return historicalPlatform.id;
+  }
+  throw new AppError('挂牌渠道不存在或已删除');
+}
+
+async function validateSupplier(supplierId, existingSupplierId = null) {
+  const id = Number(supplierId);
+  if (!Number.isInteger(id) || id < 1) throw new AppError('供应商不存在');
+  const supplier = await Supplier.findOne({
+    where: { id, deleted_at: null },
+  });
+  if (supplier) return supplier;
+  if (existingSupplierId != null && Number(existingSupplierId) === id) {
+    const historicalSupplier = await Supplier.findByPk(id);
+    if (historicalSupplier) return historicalSupplier;
+  }
+  throw new AppError('供应商不存在或已删除');
 }
 
 async function getAccessibleDeal(req, id, options = {}) {
@@ -388,8 +418,20 @@ async function getAccessibleDeal(req, id, options = {}) {
 
 router.get('/admin/customers', ...staff, async (_req, res, next) => {
   try {
+    const activeCompanyIds = (await CustomerCompany.findAll({
+      where: { deleted_at: null },
+      attributes: ['id'],
+      raw: true,
+    })).map((company) => company.id);
     const users = await User.findAll({
-      where: { role: 'customer', blacklisted: false },
+      where: {
+        role: 'customer',
+        blacklisted: false,
+        [Op.or]: [
+          { customer_company_id: null },
+          { customer_company_id: { [Op.in]: activeCompanyIds } },
+        ],
+      },
       attributes: ['id', 'name', 'company_name', 'email', 'phone'],
       order: [['id', 'DESC']],
       limit: 500,
@@ -402,7 +444,11 @@ router.get('/admin/customers', ...staff, async (_req, res, next) => {
 
 router.get('/admin/providers', ...staff, async (_req, res, next) => {
   try {
-    ok(res, await Supplier.findAll({ attributes: ['id', 'name', 'display_name'], order: [['id', 'ASC']] }));
+    ok(res, await Supplier.findAll({
+      where: { deleted_at: null },
+      attributes: ['id', 'name', 'display_name'],
+      order: [['id', 'ASC']],
+    }));
   } catch (error) {
     next(error);
   }
@@ -599,8 +645,7 @@ router.post('/deals', ...staff, async (req, res, next) => {
     validateListingRequiredFields(data);
     const customerUser = data.customer_user_id ? await validateCustomerUser(data.customer_user_id) : null;
     if (data.provider_id) {
-      const provider = await Supplier.findByPk(data.provider_id);
-      if (!provider) throw new AppError('供应商不存在');
+      const provider = await validateSupplier(data.provider_id);
       data.provider_name_snapshot = provider.name;
     }
     data.customer_name_snapshot = customerUser
@@ -645,7 +690,10 @@ router.put('/deals/:id', ...staff, async (req, res, next) => {
     delete data.payment_amount;
     delete data.paid_at;
     if ('listing_platform_id' in data) {
-      data.listing_platform_id = await validateListingPlatform(data.listing_platform_id);
+      data.listing_platform_id = await validateListingPlatform(
+        data.listing_platform_id,
+        deal.listing_platform_id,
+      );
     }
     if ('source_url' in data) data.source_url = validateSourceUrl(data.source_url);
     if ('auction_start_at' in data) data.auction_start_at = validateDate(data.auction_start_at, '开拍时间');
@@ -653,14 +701,15 @@ router.put('/deals/:id', ...staff, async (req, res, next) => {
     const mergedListingData = { ...deal.toJSON(), ...data };
     validateListingRequiredFields(mergedListingData);
     if ('customer_user_id' in data) {
-      const customerUser = data.customer_user_id ? await validateCustomerUser(data.customer_user_id) : null;
+      const customerUser = data.customer_user_id
+        ? await validateCustomerUser(data.customer_user_id, deal.customer_user_id)
+        : null;
       data.customer_name_snapshot = customerUser
         ? customerUser.company_name || customerUser.name || customerUser.email || customerUser.phone
         : null;
     }
     if ('provider_id' in data && data.provider_id) {
-      const provider = await Supplier.findByPk(data.provider_id);
-      if (!provider) throw new AppError('供应商不存在');
+      const provider = await validateSupplier(data.provider_id, deal.provider_id);
       data.provider_name_snapshot = provider.name;
     }
     for (const field of ['dcu_amount', 'start_price', 'deposit', 'deal_price', 'payment_amount', 'delivered_dcu']) {
@@ -722,9 +771,8 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       const providerId = fields.provider_id ?? deal.provider_id;
       if (!customerUserId) throw new AppError('已成交需指派客户账号');
       if (!providerId) throw new AppError('已成交需指派供应商');
-      const customer = await validateCustomerUser(customerUserId);
-      const provider = await Supplier.findByPk(providerId);
-      if (!provider) throw new AppError('供应商不存在');
+      const customer = await validateCustomerUser(customerUserId, deal.customer_user_id);
+      const provider = await validateSupplier(providerId, deal.provider_id);
       fields.customer_user_id = customer.id;
       fields.customer_name_snapshot =
         customer.company_name || customer.name || customer.email || customer.phone;
@@ -746,8 +794,7 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       assertPositiveOrNull(deliveredDcu, '交付 DCU');
       fields.provider_id = providerId;
       fields.delivered_dcu = deliveredDcu;
-      const provider = await Supplier.findByPk(providerId);
-      if (!provider) throw new AppError('供应商不存在');
+      const provider = await validateSupplier(providerId, deal.provider_id);
       if (fields.provider_id != null || !deal.provider_name_snapshot) {
         fields.provider_name_snapshot = provider.name;
       }

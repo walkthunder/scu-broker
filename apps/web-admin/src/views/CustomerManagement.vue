@@ -1,8 +1,9 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import { api } from '../api';
+import { api, getUser } from '../api';
 
+const isAdmin = computed(() => getUser()?.role === 'admin');
 const companies = ref([]);
 const loading = ref(false);
 const companyDialog = ref(false);
@@ -89,6 +90,17 @@ async function saveCompany() {
     await load();
   } catch (error) {
     ElMessage.error(error.message || '保存失败');
+  }
+}
+
+async function deleteCompany(company) {
+  try {
+    await api(`/admin/customer-companies/${company.id}`, { method: 'DELETE' });
+    ElMessage.success('客户资料已逻辑删除');
+    if (currentCompanyId.value === company.id) accountDrawer.value = false;
+    await load();
+  } catch (error) {
+    ElMessage.error(error.message || '删除客户失败');
   }
 }
 
@@ -202,10 +214,19 @@ onMounted(load);
           <span v-if="!row.accounts?.length" class="muted">暂无账号</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="190" fixed="right">
+      <el-table-column label="操作" width="250" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openAccounts(row)">账号管理</el-button>
           <el-button link type="primary" @click="openCompany(row)">编辑</el-button>
+          <el-popconfirm
+            v-if="isAdmin"
+            title="仅删除客户资料，已绑定账号和历史交易会保留。确认删除？"
+            confirm-button-text="删除"
+            cancel-button-text="取消"
+            @confirm="deleteCompany(row)"
+          >
+            <template #reference><el-button link type="danger">删除</el-button></template>
+          </el-popconfirm>
         </template>
       </el-table-column>
       <template #empty>

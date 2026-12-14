@@ -353,14 +353,29 @@ async function start() {
     '`customer_company_id` INT UNSIGNED NULL',
   );
   await ensureColumn(
+    'customer_companies',
+    'deleted_at',
+    '`deleted_at` DATETIME NULL',
+  );
+  await ensureColumn(
     'suppliers',
     'settlement_unit_price',
     '`settlement_unit_price` DECIMAL(14,4) NULL',
   );
   await ensureColumn(
     'suppliers',
+    'deleted_at',
+    '`deleted_at` DATETIME NULL',
+  );
+  await ensureColumn(
+    'suppliers',
     'status',
     "`status` ENUM('active','inactive') NOT NULL DEFAULT 'active'",
+  );
+  await ensureColumn(
+    'listing_platforms',
+    'deleted_at',
+    '`deleted_at` DATETIME NULL',
   );
   await ensureColumn(
     'auction_deals',

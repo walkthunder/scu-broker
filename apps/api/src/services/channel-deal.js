@@ -1,6 +1,6 @@
 import { Op } from 'sequelize';
 import { ChannelDeal } from '../models/frd-models.js';
-import { Sku, Order } from '../models/index.js';
+import { Sku, Order, Supplier } from '../models/index.js';
 import { AppError } from '../utils/errors.js';
 import { REGION_CODES } from '../constants/platform.js';
 import { todayShanghai } from '../utils/market.js';
@@ -31,6 +31,14 @@ export async function createChannelDeal(body, userId, transaction = null) {
   if (!REGION_CODES.includes(region)) throw new AppError('无效区域');
   const sku = await Sku.findByPk(sku_id, { transaction });
   if (!sku) throw new AppError('SKU 不存在', 404);
+  if (supplier_id != null) {
+    const supplier = await Supplier.findOne({
+      where: { id: supplier_id, deleted_at: null },
+      attributes: ['id'],
+      transaction,
+    });
+    if (!supplier) throw new AppError('供应商不存在或已删除', 404);
+  }
   return ChannelDeal.create(
     {
       sku_id: Number(sku_id),
