@@ -641,6 +641,13 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       customer_contract: customerContract,
     } = req.body || {};
     if (version !== undefined && Number(version) !== deal.version) throw new AppError('交易已被其他运营更新，请刷新后重试', 409);
+    // 事件时间统一解析并做时序校验，防止倒填未来或早于交易创建时间（L-3）
+    const eventTime = validateDate(occurredAt, '发生时间') || new Date();
+    if (eventTime.getTime() > Date.now() + 5 * 60 * 1000) throw new AppError('发生时间不能晚于当前时间');
+    const dealCreatedAt = deal.createdAt || deal.created_at;
+    if (dealCreatedAt && eventTime.getTime() < new Date(dealCreatedAt).getTime() - 60 * 1000) {
+      throw new AppError('发生时间不能早于交易创建时间');
+    }
     const allowedTransitions = deal.status === '争议'
       ? [deal.dispute_from_status, '已退款'].filter(Boolean)
       : TRANSITIONS[deal.status] || [];
@@ -700,9 +707,9 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
     if (toStatus === '使用中') fields.started_at = fields.started_at ?? deal.started_at;
     const updateData = { ...fields, status: toStatus, version: deal.version + 1 };
     if (toStatus === '争议') updateData.dispute_from_status = deal.status;
-    if (toStatus === '已取消') updateData.cancelled_at = validateDate(occurredAt, '发生时间') || new Date();
-    if (toStatus === '已退款') updateData.refunded_at = validateDate(occurredAt, '发生时间') || new Date();
-    if (toStatus === '争议') updateData.disputed_at = validateDate(occurredAt, '发生时间') || new Date();
+    if (toStatus === '已取消') updateData.cancelled_at = eventTime;
+    if (toStatus === '已退款') updateData.refunded_at = eventTime;
+    if (toStatus === '争议') updateData.disputed_at = eventTime;
     if (toStatus === '已结算') {
       if (!deal.written_off_dcu || deal.settlement_unit_price == null || deal.settlement_amount == null) {
         throw new AppError('已结算需通过核销及结算确认流程完成');
@@ -721,7 +728,7 @@ router.post('/deals/:id/transition', ...staff, async (req, res, next) => {
       from_status: deal.status,
       to_status: toStatus,
       event_type: 'transition',
-      occurred_at: validateDate(occurredAt, '发生时间') || new Date(),
+      occurred_at: eventTime,
       remark: remark || null,
       customer_visible_remark: publicRemark || null,
       customer_visible: !!customerVisible,
