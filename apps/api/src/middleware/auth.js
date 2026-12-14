@@ -18,7 +18,9 @@ export async function authRequired(req, _res, next) {
     if (!token) throw new AppError('未登录', 401, 'UNAUTHORIZED');
     const payload = jwt.verify(token, config.jwtSecret);
     const user = await User.findByPk(payload.id);
-    if (!user) throw new AppError('用户不存在', 401, 'UNAUTHORIZED');
+    if (!user || user.deleted_at) {
+      throw new AppError('登录已失效', 401, 'UNAUTHORIZED');
+    }
     req.user = user;
     next();
   } catch (err) {

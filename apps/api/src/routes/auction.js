@@ -364,7 +364,7 @@ function validateListingRequiredFields(data) {
 
 async function validateCustomerUser(userId, existingUserId = null) {
   const user = await User.findOne({
-    where: { id: userId, role: 'customer', blacklisted: false },
+    where: { id: userId, role: 'customer', blacklisted: false, deleted_at: null },
     attributes: ['id', 'name', 'company_name', 'email', 'phone', 'customer_company_id'],
   });
   if (!user) throw new AppError('请选择有效的客户账号');
@@ -427,6 +427,7 @@ router.get('/admin/customers', ...staff, async (_req, res, next) => {
       where: {
         role: 'customer',
         blacklisted: false,
+        deleted_at: null,
         [Op.or]: [
           { customer_company_id: null },
           { customer_company_id: { [Op.in]: activeCompanyIds } },

@@ -77,6 +77,9 @@ export async function reviewPartnerApplication(id, reviewerId, { approve, review
       where: { email },
       transaction: t,
     });
+    if (user?.deleted_at) {
+      throw new AppError('该邮箱已属于已删除账号，无法复用');
+    }
     let createdNew = false;
     if (!user) {
       user = await User.create(

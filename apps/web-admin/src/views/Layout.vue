@@ -19,7 +19,7 @@ const router = useRouter();
 const user = computed(() => getUser());
 const adminLogo = `${import.meta.env.BASE_URL}admin-favicon.png`;
 
-const menuGroups = [
+const menuGroups = computed(() => [
   {
     title: '总览',
     icon: Odometer,
@@ -66,6 +66,9 @@ const menuGroups = [
     items: [
       { path: '/user-management/customers', label: '客户管理' },
       { path: '/user-management/suppliers', label: '供应商管理' },
+      ...(user.value?.role === 'admin'
+        ? [{ path: '/user-management/accounts', label: '账号管理' }]
+        : []),
     ],
   },
   {
@@ -86,10 +89,10 @@ const menuGroups = [
    *   ],
    * },
    */
-];
+]);
 
 const activeGroup = computed(() =>
-  menuGroups.find((group) => group.items.some((item) => item.path === route.path))?.title,
+  menuGroups.value.find((group) => group.items.some((item) => item.path === route.path))?.title,
 );
 
 const roleLabel = computed(() => {

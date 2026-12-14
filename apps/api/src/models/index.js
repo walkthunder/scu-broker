@@ -30,6 +30,7 @@ export const User = sequelize.define(
     customer_company_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
     supplier_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
     blacklisted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    deleted_at: { type: DataTypes.DATE, allowNull: true },
   },
   { tableName: 'users' },
 );

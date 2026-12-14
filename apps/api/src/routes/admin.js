@@ -32,6 +32,7 @@ import { dashboardForwardStats } from '../services/forward-settle.js';
 import { todayShanghai } from '../utils/market.js';
 import { expirePendingQuotes, ensureDealFeedDraft } from '../services/deal-feed.js';
 import { DealFeed } from '../models/index.js';
+import accountRoutes from './admin-accounts.js';
 
 const router = Router();
 const staff = [authRequired, requireRoles('broker', 'admin')];
@@ -172,7 +173,7 @@ router.get('/dashboard', ...staff, async (_req, res, next) => {
 router.get('/brokers', ...staff, async (_req, res, next) => {
   try {
     const list = await User.findAll({
-      where: { role: { [Op.in]: ['broker', 'admin'] } },
+      where: { role: { [Op.in]: ['broker', 'admin'] }, deleted_at: null },
       attributes: ['id', 'name', 'phone', 'role'],
       order: [['id', 'ASC']],
     });
@@ -190,7 +191,7 @@ router.get('/customer-companies', ...staff, async (_req, res, next) => {
       include: [{
         model: User,
         as: 'accounts',
-        where: { role: 'customer' },
+        where: { role: 'customer', deleted_at: null },
         required: false,
         attributes: ['id', 'name', 'email', 'phone', 'blacklisted', 'customer_company_id'],
       }],
@@ -276,7 +277,7 @@ router.delete('/customer-companies/:id', ...staff, requireRoles('admin'), async 
 
 router.get('/customer-accounts', ...staff, async (req, res, next) => {
   try {
-    const where = { role: 'customer' };
+    const where = { role: 'customer', deleted_at: null };
     if (req.query.unbound === 'true') {
       where.customer_company_id = null;
       where.supplier_id = null;
@@ -467,7 +468,7 @@ router.get('/suppliers/:id/accounts', ...staff, async (req, res, next) => {
     });
     if (!supplier) throw new AppError('供应商不存在', 404);
     const accounts = await User.findAll({
-      where: { supplier_id: supplier.id },
+      where: { supplier_id: supplier.id, deleted_at: null },
       attributes: ['id', 'name', 'email', 'phone', 'role', 'blacklisted', 'supplier_id'],
       order: [['id', 'DESC']],
     });
@@ -479,7 +480,7 @@ router.get('/suppliers/:id/accounts', ...staff, async (req, res, next) => {
 
 router.get('/supplier-accounts', ...staff, async (req, res, next) => {
   try {
-    const where = { role: 'partner' };
+    const where = { role: 'partner', deleted_at: null };
     if (req.query.unbound === 'true') {
       where.supplier_id = null;
       where.customer_company_id = null;
@@ -1195,6 +1196,7 @@ router.post('/jobs/expire-quotes', ...staff, requireRoles('admin'), async (_req,
 });
 
 
+router.use('/accounts', accountRoutes);
 router.use(forwardsRoutes);
 router.use('/listing-center', listingsRoutes);
 
