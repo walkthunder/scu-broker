@@ -23,20 +23,8 @@ const contractInput = ref(null);
 const contractFile = ref(null);
 const filter = reactive({ status: '', listing_platform_id: '', customer_user_id: '', from: '', to: '', keyword: '' });
 const form = reactive({});
-const statusTransitions = {
-  待开拍: ['竞价中', '已取消'],
-  竞价中: ['已成交', '流拍', '已取消'],
-  已成交: ['已付款', '争议'],
-  流拍: [],
-  已付款: ['已交付', '已退款', '争议'],
-  已交付: ['使用中', '已退款', '争议'],
-  使用中: ['待核销', '已退款', '争议'],
-  待核销: ['已核销', '争议'],
-  已核销: [],
-  已结算: ['争议'],
-  已取消: [],
-  已退款: [],
-};
+// 状态转换表由后端 /auction/transitions 单一来源提供，避免前后端硬编码漂移
+const statusTransitions = ref({});
 
 function resetForm() {
   Object.assign(form, {
@@ -52,16 +40,18 @@ async function load() {
   try {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(filter)) if (value) params.set(key, value);
-    const [dealResult, customerResult, providerResult, platformResult] = await Promise.all([
+    const [dealResult, customerResult, providerResult, platformResult, transitionsResult] = await Promise.all([
       api(`/auction/deals?${params}`),
       api('/auction/admin/customers'),
       api('/auction/admin/providers'),
       api('/admin/listing-center/platforms'),
+      api('/auction/transitions'),
     ]);
     rows.value = dealResult.data || [];
     customers.value = customerResult.data || [];
     providers.value = providerResult.data || [];
     platforms.value = platformResult.data || [];
+    statusTransitions.value = transitionsResult.data || {};
   } catch (error) {
     ElMessage.error(error.message || '加载失败');
   } finally {
@@ -215,7 +205,7 @@ async function downloadAttachment(dealId, attachment) {
 function getAllowedTransitions(row) {
   return row.status === '争议'
     ? [row.dispute_from_status, '已退款'].filter(Boolean)
-    : statusTransitions[row.status] || [];
+    : statusTransitions.value[row.status] || [];
 }
 
 function canTransition(row) {

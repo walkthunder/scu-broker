@@ -357,6 +357,15 @@ router.get('/admin/providers', ...staff, async (_req, res, next) => {
   }
 });
 
+// 状态转换表单一来源：前端从此处读取，避免多处硬编码漂移（M-4）
+router.get('/transitions', authRequired, async (_req, res, next) => {
+  try {
+    ok(res, TRANSITIONS);
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/listings', authRequired, async (req, res, next) => {
   try {
     const deals = await AuctionDeal.findAll({
