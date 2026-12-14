@@ -14,7 +14,7 @@ import { authRequired, requireRoles } from '../middleware/auth.js';
 import { upload } from '../middleware/upload.js';
 import { AppError, ok } from '../utils/errors.js';
 import { sequelize } from '../config/database.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { config } from '../config/index.js';
 import { deleteObject, getObjectStream, isOssObjectKey, uploadObject } from '../services/oss-storage.js';
@@ -560,8 +560,9 @@ router.post('/deals', ...staff, async (req, res, next) => {
       assertPositiveOrNull(data[field], field);
     }
     const datePart = new Date().toISOString().slice(0, 10).replaceAll('-', '');
+    const dealNo = `AU-${datePart}-${Date.now().toString(36).toUpperCase()}${randomBytes(3).toString('hex').toUpperCase()}`;
     const deal = await AuctionDeal.create(
-      { ...data, deal_no: `AU-${datePart}-${Date.now().toString().slice(-6)}`, created_by: req.user.id },
+      { ...data, deal_no: dealNo, created_by: req.user.id },
       { transaction },
     );
     await AuctionEvent.create({
