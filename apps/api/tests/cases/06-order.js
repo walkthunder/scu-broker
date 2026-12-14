@@ -5,7 +5,7 @@ import { customerLogin, ensureCustomer, adminLogin, auth } from '../lib/auth.js'
 
 async function confirmedOrder() {
   const email = `u${Date.now()}@test.local`;
-  const { token: ctoken } = await ensureCustomer(email, 'Pass1234!', { company_name: '订单公司' });
+  const { token: ctoken } = await ensureCustomer(email, 'TestOnlyPassword2026!', { company_name: '订单公司' });
   const skus = await req('/customer/skus');
   const rfq = await req('/customer/rfqs', {
     method: 'POST',

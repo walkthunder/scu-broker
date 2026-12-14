@@ -40,7 +40,7 @@ describe('Dashboard / 通知 / 隔离', ({ it }) => {
   });
 
   it('通知：新询价不抛错（开发环境写日志）', ['R-P1-9'], async () => {
-    const { token } = await ensureCustomer(`u${Date.now()}@test.local`, 'Pass1234!', {
+    const { token } = await ensureCustomer(`u${Date.now()}@test.local`, 'TestOnlyPassword2026!', {
       company_name: '通知测试公司',
     });
     const skus = await req('/customer/skus');

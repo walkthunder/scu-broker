@@ -114,7 +114,7 @@ await test('rfq create list detail', async () => {
 
 const admin = await req('/admin/login', {
   method: 'POST',
-  body: { phone: '13800000000', password: 'admin123' },
+  body: { phone: '13800000000', password: process.env.ADMIN_PASSWORD },
 });
 assert(admin.json.code === 0, 'admin login');
 globalThis.atoken = admin.json.data.token;

@@ -1,10 +1,16 @@
 import { req, auth } from './http.js';
 import { assertOk } from './assert.js';
 
-const DEFAULT_PASSWORD = 'Pass1234!';
+const DEFAULT_PASSWORD = 'TestOnlyPassword2026!';
+
+function seededCustomerPassword(email) {
+  if (email === 'buyer@comprix.local') return process.env.SEED_BUYER_PASSWORD || DEFAULT_PASSWORD;
+  if (email === 'seller@comprix.local') return process.env.SEED_SELLER_PASSWORD || DEFAULT_PASSWORD;
+  return DEFAULT_PASSWORD;
+}
 
 /** 种子账号 / 已存在用户：邮箱+密码登录 */
-export async function customerLogin(email, password = DEFAULT_PASSWORD) {
+export async function customerLogin(email, password = seededCustomerPassword(email)) {
   const login = await req('/customer/login', {
     method: 'POST',
     body: { email, password },
@@ -48,13 +54,18 @@ export async function ensureCustomer(email, password = DEFAULT_PASSWORD, extra =
   return customerRegister(email, password, extra);
 }
 
-export async function adminLogin(phone = '13800000000', password = 'admin123') {
+export async function adminLogin(phone = '13800000000', password = process.env.ADMIN_PASSWORD) {
+  if (!password) throw new Error('Set ADMIN_PASSWORD for functional tests');
   const login = await req('/admin/login', { method: 'POST', body: { phone, password } });
   assertOk(login, `admin login ${phone}`);
   return { token: login.json.data.token, user: login.json.data.user };
 }
 
-export async function brokerLogin(phone = '13800000001', password = 'broker123') {
+export async function brokerLogin(
+  phone = '13800000001',
+  password = process.env.SEED_BROKER_1_PASSWORD,
+) {
+  if (!password) throw new Error('Set SEED_BROKER_1_PASSWORD for functional tests');
   return adminLogin(phone, password);
 }
 

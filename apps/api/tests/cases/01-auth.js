@@ -55,7 +55,7 @@ describe('鉴权 Auth', ({ it }) => {
   it('客户前台可用管理员手机号+密码登录', ['R-AUTH-1'], async () => {
     const r = await req('/customer/login', {
       method: 'POST',
-      body: { phone: '13800000000', password: 'admin123' },
+      body: { phone: '13800000000', password: process.env.ADMIN_PASSWORD },
     });
     assertOk(r);
     assert(r.json.data.user.role === 'admin');
@@ -85,7 +85,10 @@ describe('鉴权 Auth', ({ it }) => {
   });
 
   it('Broker 邮箱可客户前台登录并保留角色', ['R-AUTH-3', 'R-GAP-PHONE'], async () => {
-    const { user } = await customerLogin('13800000002@comprix.local', 'broker123');
+    const { user } = await customerLogin(
+      '13800000002@comprix.local',
+      process.env.SEED_BROKER_2_PASSWORD,
+    );
     assert(user.role === 'broker');
   });
 
@@ -114,13 +117,13 @@ describe('鉴权 Auth', ({ it }) => {
     assertOk(
       await req('/customer/password/reset', {
         method: 'POST',
-        body: { email, code, password: 'NewPass99!' },
+        body: { email, code, password: 'NewPassword2026!' },
       }),
     );
     assertOk(
       await req('/customer/login', {
         method: 'POST',
-        body: { email, password: 'NewPass99!' },
+        body: { email, password: 'NewPassword2026!' },
       }),
     );
   });
@@ -132,13 +135,13 @@ describe('鉴权 Auth', ({ it }) => {
       await req('/customer/password/change', {
         method: 'POST',
         headers: auth(token),
-        body: { old_password: DEFAULT_PASSWORD, new_password: 'Changed1!' },
+        body: { old_password: DEFAULT_PASSWORD, new_password: 'ChangedPassword2026!' },
       }),
     );
     assertOk(
       await req('/customer/login', {
         method: 'POST',
-        body: { email, password: 'Changed1!' },
+        body: { email, password: 'ChangedPassword2026!' },
       }),
     );
   });

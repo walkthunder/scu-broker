@@ -24,10 +24,16 @@ async function api(path, { method = 'GET', token, body } = {}) {
   return json.data;
 }
 
-async function customerLogin(email, password = 'Pass1234!') {
+async function customerLogin(email, password) {
+  const resolvedPassword = password || (
+    email === 'seller@comprix.local'
+      ? process.env.SEED_SELLER_PASSWORD
+      : process.env.SEED_BUYER_PASSWORD
+  );
+  if (!resolvedPassword) throw new Error('Set SEED_BUYER_PASSWORD and SEED_SELLER_PASSWORD');
   return api('/customer/login', {
     method: 'POST',
-    body: { email, password },
+    body: { email, password: resolvedPassword },
   });
 }
 
@@ -74,7 +80,7 @@ async function runStory({ label, X, S, qty, expiryOffset }) {
   console.log(`\n=== ${label} ===`);
   const admin = await api('/admin/login', {
     method: 'POST',
-    body: { phone: '13800000000', password: 'admin123' },
+    body: { phone: '13800000000', password: process.env.ADMIN_PASSWORD },
   });
   const buyer = await customerLogin('buyer@comprix.local');
   const seller = await customerLogin('seller@comprix.local');

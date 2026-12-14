@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { api, getUser } from '../api';
+import { PASSWORD_HELP_TEXT, passwordValidationMessage } from '../password-policy';
 
 const isAdmin = computed(() => getUser()?.role === 'admin');
 const companies = ref([]);
@@ -119,8 +120,9 @@ async function createAccount() {
     ElMessage.warning('邮箱和手机号至少填写一项');
     return;
   }
-  if (accountForm.password.length < 8) {
-    ElMessage.warning('初始密码至少 8 位');
+  const passwordError = passwordValidationMessage(accountForm.password);
+  if (passwordError) {
+    ElMessage.warning(passwordError);
     return;
   }
   try {
@@ -308,9 +310,9 @@ onMounted(load);
           <el-input v-model="accountForm.phone" maxlength="11" autocomplete="off" />
         </el-form-item>
         <el-form-item label="初始密码" required>
-          <el-input v-model="accountForm.password" type="password" show-password autocomplete="new-password" />
+          <el-input v-model="accountForm.password" type="password" show-password maxlength="72" autocomplete="new-password" />
         </el-form-item>
-        <div class="muted account-form-hint">邮箱和手机号至少填写一项；初始密码至少 8 位。</div>
+        <div class="muted account-form-hint">邮箱和手机号至少填写一项；{{ PASSWORD_HELP_TEXT }}</div>
       </el-form>
       <template #footer>
         <el-button @click="accountDialog = false">取消</el-button>

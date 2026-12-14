@@ -5,13 +5,13 @@ import { sequelize } from '../config/database.js';
 import { User } from '../models/index.js';
 import { authRequired, requireRoles } from '../middleware/auth.js';
 import { AppError, ok } from '../utils/errors.js';
+import { passwordValidationMessage } from '../utils/password-policy.js';
 
 const router = Router();
 const adminOnly = [authRequired, requireRoles('admin')];
 const ACCOUNT_ROLES = new Set(['customer', 'partner', 'broker', 'admin']);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
 const PHONE_RE = /^1\d{10}$/;
-const MIN_PASSWORD_LENGTH = 8;
 const ACCOUNT_FIELDS = [
   'id',
   'name',
@@ -45,9 +45,8 @@ function normalizeAccountFields(body = {}, current = null) {
 
 function assertPassword(password) {
   const value = String(password || '');
-  if (value.length < MIN_PASSWORD_LENGTH) {
-    throw new AppError(`密码至少 ${MIN_PASSWORD_LENGTH} 位`);
-  }
+  const message = passwordValidationMessage(value);
+  if (message) throw new AppError(message);
   return value;
 }
 

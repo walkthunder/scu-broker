@@ -4,7 +4,7 @@ import { assert, assertOk, assertEq } from '../lib/assert.js';
 import { customerLogin, ensureCustomer, adminLogin, auth } from '../lib/auth.js';
 
 async function orderReady() {
-  const { token: ctoken } = await ensureCustomer(`u${Date.now()}@test.local`, 'Pass1234!', {
+  const { token: ctoken } = await ensureCustomer(`u${Date.now()}@test.local`, 'TestOnlyPassword2026!', {
     company_name: '财务公司',
   });
   const skus = await req('/customer/skus');

@@ -22,7 +22,7 @@ describe('询价 RFQ', ({ it }) => {
 
   it('客户提交询价 → pending', ['R-P0-3', 'R-ACCEPT-1'], async () => {
     const email = `u${Date.now()}@test.local`;
-    const { token } = await ensureCustomer(email, 'Pass1234!', { name: '询价客', company_name: '询价公司' });
+    const { token } = await ensureCustomer(email, 'TestOnlyPassword2026!', { name: '询价客', company_name: '询价公司' });
     const skuId = await pickSku();
     const created = await req('/customer/rfqs', {
       method: 'POST',
@@ -64,7 +64,7 @@ describe('询价 RFQ', ({ it }) => {
   });
 
   it('后台可列表筛选与分配 Broker', ['R-P0-3', 'R-ACCEPT-2'], async () => {
-    const { token: ctoken } = await ensureCustomer(`u${Date.now()}@test.local`, 'Pass1234!', {
+    const { token: ctoken } = await ensureCustomer(`u${Date.now()}@test.local`, 'TestOnlyPassword2026!', {
       company_name: '待分配公司',
     });
     const skuId = await pickSku();

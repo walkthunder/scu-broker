@@ -10,6 +10,7 @@
 | [docs/feature/changes/auction-status-api-english/proposal.md](docs/feature/changes/auction-status-api-english/proposal.md) | 拍卖交易状态 API 使用英文代码，界面保留中文文案 |
 | [docs/feature/changes/admin-master-data-soft-delete/proposal.md](docs/feature/changes/admin-master-data-soft-delete/proposal.md) | 客户、供应商和挂牌渠道支持 Admin 逻辑删除 |
 | [docs/feature/changes/admin-account-management/proposal.md](docs/feature/changes/admin-account-management/proposal.md) | Admin 创建、维护和逻辑删除客户/供应商/Broker/Admin 账号 |
+| [docs/feature/changes/strong-password-policy/proposal.md](docs/feature/changes/strong-password-policy/proposal.md) | 统一密码复杂度并安全初始化预设账号密码 |
 | [docs/feature/changes/customer-contract-customer-access/proposal.md](docs/feature/changes/customer-contract-customer-access/proposal.md) | 客户查看所属拍卖交易的客户合同 |
 | **[docs/测试说明.md](docs/测试说明.md)** | 三端页面接口覆盖矩阵、缺口与跑测方式 |
 | [deploy/README.md](deploy/README.md) | 生产部署、访问地址、脚本 |
@@ -66,16 +67,18 @@ plane/             Plane 台账
 
 ## 试用账号
 
-本地 `npm run db:seed` 与生产种子一致：
+预设账号密码不再写入仓库或文档。由部署者通过密码管理器为各账号生成不同密码，配置到未跟踪的 `apps/api/.env`，再私下发放给对应使用者：
 
-| 角色 | 账号 | 密码 | 说明 |
-|------|------|------|------|
-| 客户买方 | `buyer@comprix.local` | `Pass1234!` | 前台邮箱登录；已开通交割白名单 |
-| 客户卖方 | `seller@comprix.local` | `Pass1234!` | 同上 |
-| Admin | `13800000000` | `admin123` | 后台；前台亦可用手机号登录 |
-| Broker | `13800000001` | `broker123` | 后台 |
-| 供给伙伴 | `partner@comprix.local` / `13900002001` | `partner123` | 伙伴门户 / 后台登录 |
+| 角色 | 账号 | 环境变量 | 说明 |
+|------|------|----------|------|
+| 客户买方 | `buyer@comprix.local` | `SEED_BUYER_PASSWORD` | 前台邮箱登录；已开通交割白名单 |
+| 客户卖方 | `seller@comprix.local` | `SEED_SELLER_PASSWORD` | 同上 |
+| Admin | `13800000000` | `ADMIN_PASSWORD` | 后台；前台亦可用手机号登录 |
+| Broker | `13800000001`、`13800000002`、`13800000003` | 对应 `SEED_BROKER_1/2/3_PASSWORD` | 后台 |
+| 供给伙伴 | `partner@comprix.local` / `13900002001` | `SEED_PARTNER_PASSWORD` | 伙伴门户 / 后台登录 |
 | 演示注册 | 任意邮箱 | 验证码 | 开发环境未配 SMTP 时默认 `123456` |
+
+密码至少 12 个字符，包含大写字母、小写字母、数字和特殊字符，不含空白字符，且不超过 72 个 UTF-8 字节。首次创建预设账号时必须配置对应密码；普通 `db:seed` 会保留已存在账号的密码。要轮换现有预设账号，在 API 目录执行 `npm run db:rotate-seed-passwords`，该命令会一次性更新全部七个预设账号的密码。
 
 客户登录支持**邮箱或手机号** + 密码；注册 / 忘记密码走邮件验证码。
 
@@ -87,6 +90,7 @@ docker compose up -d mysql
 
 # 2) API（:3000）
 cp apps/api/.env.example apps/api/.env
+# 首次创建预设账号前，在 apps/api/.env 配置七个互不相同的强密码变量
 cd apps/api && npm install && npm run db:seed && npm run dev
 
 # 3) 客户前台 http://localhost:5173

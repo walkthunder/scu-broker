@@ -45,7 +45,6 @@ export const config = {
   devOtp: process.env.DEV_OTP || '123456',
   admin: {
     phone: process.env.ADMIN_PHONE || '13800000000',
-    password: process.env.ADMIN_PASSWORD || 'admin123',
     name: process.env.ADMIN_NAME || '管理员',
   },
 };

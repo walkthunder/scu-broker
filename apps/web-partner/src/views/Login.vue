@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus';
 import { api, setAuth } from '../api';
 
 const router = useRouter();
-const form = reactive({ phone: '13900002001', password: 'partner123' });
+const form = reactive({ phone: '13900002001', password: '' });
 const apply = reactive({
   company_name: '',
   contact_name: '',

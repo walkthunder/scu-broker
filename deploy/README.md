@@ -51,14 +51,16 @@ ossutil cp -rf apps/web-partner/dist/  oss://scu-broker-web/scu/partner/
 
 与本地 `npm run db:seed` 一致：
 
-| 角色 | 账号 | 密码 |
-|------|------|------|
-| 客户买方 | `buyer@comprix.local` | `Pass1234!` |
-| 客户卖方 | `seller@comprix.local` | `Pass1234!` |
-| Admin | `13800000000` | `admin123` |
-| Broker | `13800000001` | `broker123` |
+| 角色 | 账号 | 密码获取方式 |
+|------|------|--------------|
+| 客户买方 | `buyer@comprix.local` | 联系运营获取 |
+| 客户卖方 | `seller@comprix.local` | 联系运营获取 |
+| Admin | `13800000000` | 管理员通过密码管理器配置并保管 |
+| Broker | `13800000001` | 管理员通过密码管理器配置并保管 |
 
-客户前台可用邮箱或手机号登录；后台 Admin/Broker 用手机号（或已绑邮箱）。买方/卖方种子账号已开通实物交割白名单。
+客户前台可用邮箱或手机号登录；后台 Admin/Broker 用手机号（或已绑邮箱）。买方/卖方种子账号已开通实物交割白名单。试用账号密码不在代码库或部署文档中保存。
+
+首次部署运行 `setup-db-env.sh` 前，在当前终端环境中设置 `.env.example` 列出的七个种子账号密码变量（`ADMIN_PASSWORD`、`SEED_BROKER_1/2/3_PASSWORD`、`SEED_BUYER_PASSWORD`、`SEED_SELLER_PASSWORD`、`SEED_PARTNER_PASSWORD`）。每个密码至少 12 个字符，包含大写字母、小写字母、数字和特殊字符，不含空白字符，不超过 72 个 UTF-8 字节，且七个值必须互不相同。需要轮换现有数据库中的预设账号时，在 API 目录运行 `npm run db:rotate-seed-passwords`；普通 `db:seed` 不会重置已有账号密码。
 
 ## 服务器布局
 
@@ -123,7 +125,7 @@ systemctl restart scu-api
 ## 资源与安全
 
 - 推荐起步：同机另有重服务时，为 CompriX 预留约 **+200MB RAM**（API+小缓冲池 MariaDB）。
-- 生产务必改 `.env` 中 `JWT_SECRET`、`ADMIN_PASSWORD`、DB 密码；关闭空 `SMTP` 时勿依赖 `DEV_OTP`。
+- 生产务必设置独立的七个强种子账号密码、`JWT_SECRET` 和 DB 密码；关闭空 `SMTP` 时勿依赖 `DEV_OTP`。
 - 禁止对本机执行会波及 Dify 的 `docker system prune -a` / 停无关容器。
 
 ## 附录：阿里云 CDN 配置（comprix.guiyuanengine.com）
