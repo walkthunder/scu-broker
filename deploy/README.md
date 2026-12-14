@@ -32,7 +32,9 @@ ossutil cp -rf apps/web-partner/dist/  oss://scu-broker-web/scu/partner/
 
 ---
 
-## 环境一：computx（路径前缀 `/scu`）
+## 环境一：computx（路径前缀 `/scu`，已停用）
+
+> 2026-12-12 实测：旧域名 `computx.webinfra.cloud` 已无法连接。以下地址与部署步骤仅作历史参考，现网请使用「环境二」。
 
 | 入口 | URL |
 |------|-----|

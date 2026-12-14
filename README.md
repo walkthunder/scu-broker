@@ -30,7 +30,18 @@ plane/             Plane 台账
 
 ## 访问地址
 
-### 生产（路径前缀 `/scu`）
+### 现网（2026-12-12 实测，根路径部署）
+
+| 入口 | URL |
+|------|------|
+| 客户前台 | https://comprix.guiyuanengine.com/ |
+| 管理后台 | https://comprix.guiyuanengine.com/admin/ |
+| 伙伴门户 | https://comprix.guiyuanengine.com/partner/ |
+| API 健康检查 | https://comprix.guiyuanengine.com/api/health |
+
+现网由 `main` 分支的 GitHub Actions（`comprix-deploy.yml`）发布：静态三端经 CDN 回源 OSS，API 经 ECS nginx 反代到 `:3010`，详见 [deploy/README.md](deploy/README.md)「环境二」。旧环境地址仅作历史参考，旧域名 `computx.webinfra.cloud` 已不可访问。
+
+### 旧环境（已停用，路径前缀 `/scu`）
 
 | 入口 | URL |
 |------|------|
