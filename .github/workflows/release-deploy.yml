@@ -1,32 +1,26 @@
-# comprix.guiyuanengine.com 生产部署：push 到 main 时按路径变化分发
+# CompriX 生产发布：创建 v主版本.次版本.修订版本 tag 时按版本间路径变化分发
 #   apps/api/**          -> 同步 API 到 ECS（CDN 源站）并用 PM2 重启
 #   apps/web-customer/** -> 构建（VITE_BASE=/，VITE_API_BASE=/api），同步到 OSS scu/customer/
 #   apps/web-admin/**    -> 构建（VITE_BASE=/admin/），同步到 OSS scu/admin/
+#   apps/website/**      -> 构建（VITE_BASE=/），同步到 OSS scu/website/
 #   apps/web-partner/**  -> 构建（VITE_BASE=/partner/），同步到 OSS scu/partner/
 #   deploy/nginx-comprix.conf -> 同步到 ECS /etc/nginx/conf.d/ 并重载 nginx（CDN 源站入口）
-# 本 workflow 自身变更时四个任务全部执行；workflow_dispatch 手动触发同样全量执行。
+# 首个版本 tag 全量发布五个项目；后续 tag 只发布相对最近祖先版本 tag 有变更的项目。
 #
 # Secrets:
 #   OSS_ACCESS_KEY_ID  OSS_ACCESS_KEY_SECRET
-#   ECS_HOST（comprix 源站 106.15.173.116）  ECS_USER  ECS_SSH_PRIVATE_KEY
+#   ECS_HOST  ECS_USER  ECS_SSH_PRIVATE_KEY
 #   DB_HOST  DB_PORT  DB_NAME  DB_USER  DB_PASSWORD
 
-name: CompriX 部署（comprix.guiyuanengine.com）
+name: CompriX 版本发布
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - 'apps/api/**'
-      - 'apps/web-customer/**'
-      - 'apps/web-admin/**'
-      - 'apps/web-partner/**'
-      - '.github/workflows/comprix-deploy.yml'
-  workflow_dispatch:
+    tags:
+      - 'v*.*.*'
 
 concurrency:
-  group: comprix-deploy-${{ github.ref }}
+  group: comprix-release-production
   cancel-in-progress: false
 
 permissions:
@@ -40,6 +34,7 @@ jobs:
       customer: ${{ steps.filter.outputs.customer }}
       admin: ${{ steps.filter.outputs.admin }}
       partner: ${{ steps.filter.outputs.partner }}
+      website: ${{ steps.filter.outputs.website }}
       nginx: ${{ steps.filter.outputs.nginx }}
     steps:
       - name: 取出代码
@@ -47,34 +42,52 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 按变更路径决定执行哪些部署
+      - name: 按版本 tag 与路径变化决定发布范围
         id: filter
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          before="${{ github.event.before }}"
-          all() {
-            for k in api customer admin partner nginx; do echo "$k=true" >> "$GITHUB_OUTPUT"; done
-          }
-          # 手动触发或拿不到基线提交时全量执行
-          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ]; then
-            echo "无基线提交，全量执行"
-            all
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag 必须符合 v主版本.次版本.修订版本，例如 v0.0.12。" >&2
+            exit 1
+          fi
+
+          previous=""
+          while IFS= read -r candidate; do
+            [[ "$candidate" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+            if git merge-base --is-ancestor "$candidate" "${RELEASE_SHA}^"; then
+              previous="$candidate"
+              break
+            fi
+          done < <(git tag --merged "${RELEASE_SHA}^" --sort=-version:refname)
+
+          if [ -z "$previous" ]; then
+            echo "没有祖先版本 tag，首次发布五个项目。"
+            for key in api customer admin partner website; do
+              echo "$key=true" >> "$GITHUB_OUTPUT"
+            done
+            echo "nginx=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git diff --name-only "$before" "${{ github.sha }}" | tee /tmp/changed.txt
-          # workflow 自身变更视为全量
-          if grep -q '^\.github/workflows/comprix-deploy\.yml$' /tmp/changed.txt; then
-            all
-            exit 0
-          fi
+
+          echo "比较范围：${previous}..${RELEASE_TAG}"
+          git diff --name-only "$previous" "$RELEASE_SHA" > "$RUNNER_TEMP/changed-files.txt"
+          cat "$RUNNER_TEMP/changed-files.txt"
           mark() {
-            if grep -q "^$1/" /tmp/changed.txt; then echo "$2=true" >> "$GITHUB_OUTPUT"; else echo "$2=false" >> "$GITHUB_OUTPUT"; fi
+            if grep -Eq "^${1}/" "$RUNNER_TEMP/changed-files.txt"; then
+              echo "$2=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$2=false" >> "$GITHUB_OUTPUT"
+            fi
           }
           mark apps/api api
           mark apps/web-customer customer
           mark apps/web-admin admin
           mark apps/web-partner partner
-          if grep -q '^deploy/nginx-comprix\.conf$' /tmp/changed.txt; then
+          mark apps/website website
+          if grep -Fq 'deploy/nginx-comprix.conf' "$RUNNER_TEMP/changed-files.txt"; then
             echo "nginx=true" >> "$GITHUB_OUTPUT"
           else
             echo "nginx=false" >> "$GITHUB_OUTPUT"
@@ -315,11 +328,12 @@ jobs:
       needs.detect.outputs.customer == 'true'
       || needs.detect.outputs.admin == 'true'
       || needs.detect.outputs.partner == 'true'
+      || needs.detect.outputs.website == 'true'
     runs-on: ubuntu-latest
     env:
       OSS_BUCKET: scu-broker-web
       OSS_REGION: cn-shanghai
-      # CI RAM 账号仅授权 scu/* 前缀，三端各用独立子目录（与 OSS 现有布局一致）
+      # CI RAM 账号仅授权 scu/* 前缀，四个静态项目各用独立子目录
       OSS_SCU_PREFIX: scu
       VITE_API_BASE: /api
       OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
@@ -337,6 +351,7 @@ jobs:
             apps/web-customer/package-lock.json
             apps/web-admin/package-lock.json
             apps/web-partner/package-lock.json
+            apps/website/package-lock.json
 
       - name: 安装 ossutil 2
         run: |
@@ -400,6 +415,22 @@ jobs:
           npm run build
           test -f dist/index.html
           dest="oss://${OSS_BUCKET}/${OSS_SCU_PREFIX}/partner/"
+          echo "同步到 ${dest}"
+          ossutil sync dist/ "$dest" --delete -f
+          ossutil ls "${dest}index.html" | grep -F "${dest}index.html"
+
+      - name: 构建营销官网并同步 OSS
+        if: needs.detect.outputs.website == 'true'
+        working-directory: apps/website
+        env:
+          VITE_BASE: /
+        run: |
+          set -euo pipefail
+          echo "VITE_BASE=${VITE_BASE}"
+          npm ci
+          npm run build
+          test -f dist/index.html
+          dest="oss://${OSS_BUCKET}/${OSS_SCU_PREFIX}/website/"
           echo "同步到 ${dest}"
           ossutil sync dist/ "$dest" --delete -f
           ossutil ls "${dest}index.html" | grep -F "${dest}index.html"

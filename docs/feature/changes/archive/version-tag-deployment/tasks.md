@@ -1,0 +1,5 @@
+- [x] 创建统一版本 tag 部署 workflow，覆盖五个项目和 Nginx 辅助部署。
+- [x] 删除重复的旧部署 workflow。
+- [x] 更新 README 与生产部署说明中的触发方式、项目路径映射和所需 Secrets。
+- [x] 将已实现要求合并到 delivery-pipeline 现行规范。
+- [x] 检查 workflow 与文档变更。
