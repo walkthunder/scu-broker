@@ -15,7 +15,12 @@
 
 前端 API 路径：构建时注入 `VITE_API_BASE=/api`（默认值即 `/api`，**不要**沿用 `/scu` 环境的 `/scu/api`）；API 侧 `.env` 的 `PUBLIC_PATH_PREFIX` 留空。
 
-**持续部署**：push 到 `main` 由 `.github/workflows/comprix-deploy.yml` 按路径分发——`apps/api/**` 触发 API 同步 ECS（PM2），`apps/web-customer|web-admin|web-partner/**` 各自触发构建并 `ossutil sync` 到 `oss://scu-broker-web/scu/` 下对应目录（`customer/`、`admin/`、`partner/`），`deploy/nginx-comprix.conf` 变更触发同步到 ECS `/etc/nginx/conf.d/` 并重载 nginx（nginx 缺失时自动安装）；workflow 自身变更或手动触发时全量执行。Secrets 沿用 `OSS_ACCESS_KEY_ID/SECRET`、`ECS_*`、`DB_*`。
+**持续部署**：创建符合 `v主版本.次版本.修订版本` 格式的 Git tag（例如 `v0.0.12`）触发 `.github/workflows/release-deploy.yml`。workflow 比较当前 tag 与最近的祖先版本 tag，只发布期间发生变化的项目；仓库尚无祖先版本 tag 时发布全部五个项目。`apps/web-customer`、`apps/web-admin`、`apps/website`、`apps/web-partner` 分别构建并同步到 `oss://scu-broker-web/scu/customer/`、`admin/`、`website/`、`partner/`；`apps/api` 变更时同步到 ECS 并由 PM2 重启。`deploy/nginx-comprix.conf` 变更时，在同一 workflow 中同步 Nginx 配置并校验、重载。所需 GitHub Actions Secrets：`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET`、`ECS_HOST`、`ECS_USER`、`ECS_SSH_PRIVATE_KEY`、`DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD`。
+
+```bash
+git tag v0.0.12
+git push origin v0.0.12
+```
 
 手动构建与发布（开发机，仓库根目录）：
 

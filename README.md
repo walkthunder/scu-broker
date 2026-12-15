@@ -43,7 +43,7 @@ plane/             Plane 台账
 | 伙伴门户 | https://comprix.guiyuanengine.com/partner/ |
 | API 健康检查 | https://comprix.guiyuanengine.com/api/health |
 
-现网由 `main` 分支的 GitHub Actions（`comprix-deploy.yml`）发布：静态三端经 CDN 回源 OSS，API 经 ECS nginx 反代到 `:3010`，详见 [deploy/README.md](deploy/README.md)「环境二」。旧环境地址仅作历史参考，旧域名 `computx.webinfra.cloud` 已不可访问。
+现网由 GitHub Actions 版本发布 workflow（`.github/workflows/release-deploy.yml`）发布：创建 `v主版本.次版本.修订版本` 格式的 tag 后，workflow 按该版本与上一个祖先版本 tag 之间的项目路径变化选择性发布；首次发布会同步五个项目。customer、admin、website、partner 静态资源经 CDN 回源 OSS，API 同步到 ECS 并由 PM2 重启；详见 [deploy/README.md](deploy/README.md)「环境二」。旧环境地址仅作历史参考，旧域名 `computx.webinfra.cloud` 已不可访问。
 
 ### 旧环境（已停用，路径前缀 `/scu`）
 
